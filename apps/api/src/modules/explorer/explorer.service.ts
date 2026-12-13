@@ -119,6 +119,16 @@ export class ExplorerService {
     };
   }
 
+  /**
+   * Resolve a managed pool for a validated database target. Record browsing
+   * reuses this instead of creating its own pool lifecycle.
+   */
+  async requireTargetPool(connectionId: string, database: string): Promise<Pool> {
+    await this.#assertDatabaseTarget(connectionId, database);
+
+    return this.#poolFor(connectionId, database);
+  }
+
   #structureHeader(relation: ResolvedRelation) {
     return {
       schema: relation.schema,

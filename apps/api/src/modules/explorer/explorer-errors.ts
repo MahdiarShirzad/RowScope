@@ -53,6 +53,10 @@ export function toMetadataException(error: unknown): Error {
   );
 }
 
+export function readPostgresErrorCode(error: unknown): string | undefined {
+  return readCode(error);
+}
+
 function readCode(error: unknown): string | undefined {
   if (typeof error === "object" && error !== null && "code" in error) {
     const { code } = error;

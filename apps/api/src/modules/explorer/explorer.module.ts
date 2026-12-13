@@ -8,5 +8,6 @@ import { ExplorerService } from "./explorer.service.js";
   imports: [ConnectionsModule],
   controllers: [ExplorerController],
   providers: [ExplorerService],
+  exports: [ExplorerService],
 })
 export class ExplorerModule {}

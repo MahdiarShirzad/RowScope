@@ -6,6 +6,7 @@ import { AppController } from "./app.controller.js";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 import { validateEnvironment } from "./config/env.validation.js";
 import { ConnectionsModule } from "./modules/connections/connections.module.js";
+import { DataModule } from "./modules/data/data.module.js";
 import { ExplorerModule } from "./modules/explorer/explorer.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 
@@ -20,6 +21,7 @@ import { HealthModule } from "./modules/health/health.module.js";
     HealthModule,
     ConnectionsModule,
     ExplorerModule,
+    DataModule,
   ],
   controllers: [AppController],
   providers: [

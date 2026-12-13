@@ -180,7 +180,7 @@ function mapDatabase(row: DatabaseRow): DatabaseInfo {
   };
 }
 
-function mapRelation(row: RelationRow, schema: string): RelationSummary {
+export function mapRelation(row: RelationRow, schema: string): RelationSummary {
   return {
     schema,
     name: row.name,
@@ -358,6 +358,52 @@ export async function resolveRelation(
     oid: row.oid,
     comment: row.comment,
     viewDefinition: row.view_definition,
+  };
+}
+
+/**
+ * Resolve a relation for record browsing. Row access requires SELECT, so this
+ * check is stricter than the explorer's metadata privilege check.
+ */
+export async function resolveRelationForRows(
+  pool: Pool,
+  schema: string,
+  relation: string,
+): Promise<ResolvedRelation | null> {
+  const rows = await query<ResolvedRelationRow>(
+    pool,
+    `
+      SELECT
+        c.oid::text AS oid,
+        n.nspname AS schema,
+        c.relname AS name,
+        ${RELATION_KIND_SQL} AS kind,
+        pg_get_userbyid(c.relowner) AS owner,
+        CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint END AS estimated_rows,
+        pg_total_relation_size(c.oid) AS total_size_bytes,
+        obj_description(c.oid, 'pg_class') AS comment,
+        NULL::text AS view_definition
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = $1
+        AND c.relname = $2
+        AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+        AND has_table_privilege(c.oid, 'SELECT')
+    `,
+    [schema, relation],
+  );
+
+  const row = rows[0];
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    ...mapRelation(row, row.schema),
+    oid: row.oid,
+    comment: row.comment,
+    viewDefinition: null,
   };
 }
 
