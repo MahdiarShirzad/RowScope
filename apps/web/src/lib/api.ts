@@ -29,6 +29,8 @@ export class ApiRequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
+    readonly position?: number,
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -64,7 +66,20 @@ async function toApiError(response: Response): Promise<ApiRequestError> {
     payload = null;
   }
 
-  return new ApiRequestError(errorMessageFrom(payload, response.status), response.status);
+  const record =
+    typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : null;
+  const code = typeof record?.code === "string" ? record.code : undefined;
+  const position =
+    typeof record?.position === "number" && Number.isInteger(record.position)
+      ? record.position
+      : undefined;
+
+  return new ApiRequestError(
+    errorMessageFrom(payload, response.status),
+    response.status,
+    code,
+    position,
+  );
 }
 
 async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {

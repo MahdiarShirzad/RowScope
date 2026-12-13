@@ -8,6 +8,7 @@ import { useState } from "react";
 
 import { ExplorerPanel } from "@/components/explorer/explorer-panel";
 import { ExplorerTree } from "@/components/explorer/explorer-tree";
+import { SqlWorkspace } from "@/components/sql/sql-workspace";
 import {
   connectConnection,
   deleteConnection,
@@ -28,6 +29,7 @@ export function ConnectionWorkspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ExplorerSelection>(EMPTY_SELECTION);
   const [includeSystemSchemas, setIncludeSystemSchemas] = useState(false);
+  const [sqlDatabase, setSqlDatabase] = useState<string | null>(null);
   const [formState, setFormState] = useState<FormState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ConnectionSummary | null>(null);
 
@@ -52,6 +54,7 @@ export function ConnectionWorkspace() {
   const resetExplorerState = () => {
     setSelection(EMPTY_SELECTION);
     setIncludeSystemSchemas(false);
+    setSqlDatabase(null);
   };
 
   const connectMutation = useMutation({
@@ -169,13 +172,24 @@ export function ConnectionWorkspace() {
 
       {selected ? (
         selected.status === "connected" ? (
-          <ExplorerPanel
-            connection={selected}
-            selection={selection}
-            includeSystem={includeSystemSchemas}
-            onToggleSystemSchemas={setIncludeSystemSchemas}
-            onSelect={setSelection}
-          />
+          sqlDatabase !== null ? (
+            <SqlWorkspace
+              key={`${selected.id}:${sqlDatabase}`}
+              connectionId={selected.id}
+              connectionName={selected.name}
+              database={sqlDatabase}
+              onClose={() => setSqlDatabase(null)}
+            />
+          ) : (
+            <ExplorerPanel
+              connection={selected}
+              selection={selection}
+              includeSystem={includeSystemSchemas}
+              onToggleSystemSchemas={setIncludeSystemSchemas}
+              onSelect={setSelection}
+              onOpenSql={() => setSqlDatabase(selection.database ?? selected.database)}
+            />
+          )
         ) : (
           <main className="flex min-w-0 flex-1 flex-col">
             <div className="bg-card flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4">

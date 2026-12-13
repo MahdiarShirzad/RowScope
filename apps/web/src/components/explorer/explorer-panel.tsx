@@ -4,7 +4,14 @@ import type { ConnectionSummary } from "@rowscope/shared-types";
 import { Button } from "@rowscope/ui/components/button";
 import { cn } from "@rowscope/ui/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, Loader2, MousePointerClick, RefreshCw, TriangleAlert } from "lucide-react";
+import {
+  Code2,
+  Database,
+  Loader2,
+  MousePointerClick,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
 
 import { fetchDatabases, fetchRelations, fetchSchemas } from "@/lib/explorer-api";
 import { breadcrumbs, explorerKeys, type ExplorerSelection } from "@/lib/explorer";
@@ -44,12 +51,14 @@ export function ExplorerPanel({
   includeSystem,
   onToggleSystemSchemas,
   onSelect,
+  onOpenSql,
 }: {
   connection: ConnectionSummary;
   selection: ExplorerSelection;
   includeSystem: boolean;
   onToggleSystemSchemas: (value: boolean) => void;
   onSelect: (selection: ExplorerSelection) => void;
+  onOpenSql?: () => void;
 }) {
   const queryClient = useQueryClient();
   const connected = connection.status === "connected";
@@ -134,18 +143,34 @@ export function ExplorerPanel({
           </ol>
         </nav>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground size-6 shrink-0"
-          aria-label="Refresh metadata"
-          title="Refresh metadata"
-          onClick={refresh}
-          disabled={!connected || refreshing}
-        >
-          <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {onOpenSql ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6"
+              aria-label="Open SQL workspace"
+              onClick={onOpenSql}
+              disabled={!connected}
+            >
+              <Code2 aria-hidden="true" />
+              SQL
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground size-6 shrink-0"
+            aria-label="Refresh metadata"
+            title="Refresh metadata"
+            onClick={refresh}
+            disabled={!connected || refreshing}
+          >
+            <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
+          </Button>
+        </div>
       </div>
 
       <section
