@@ -9,6 +9,7 @@ import { ConnectionsModule } from "./modules/connections/connections.module.js";
 import { DataModule } from "./modules/data/data.module.js";
 import { ExplorerModule } from "./modules/explorer/explorer.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
+import { QueriesModule } from "./modules/queries/queries.module.js";
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { HealthModule } from "./modules/health/health.module.js";
     ConnectionsModule,
     ExplorerModule,
     DataModule,
+    QueriesModule,
   ],
   controllers: [AppController],
   providers: [

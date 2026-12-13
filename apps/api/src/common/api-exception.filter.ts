@@ -13,6 +13,8 @@ interface DescribedError {
   statusCode: number;
   message: string | string[];
   error: string;
+  code?: string;
+  position?: number;
 }
 
 /**
@@ -35,6 +37,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
       statusCode: described.statusCode,
       message: described.message,
       error: described.error,
+      ...(described.code ? { code: described.code } : {}),
+      ...(described.position ? { position: described.position } : {}),
       path: request.originalUrl,
       timestamp: new Date().toISOString(),
     };
@@ -56,8 +60,19 @@ export class ApiExceptionFilter implements ExceptionFilter {
         const record = payload as Record<string, unknown>;
         const message = this.#normalizeMessage(record.message, exception.message);
         const error = typeof record.error === "string" ? record.error : fallbackError;
+        const code = typeof record.code === "string" ? record.code : undefined;
+        const position =
+          typeof record.position === "number" && Number.isInteger(record.position)
+            ? record.position
+            : undefined;
 
-        return { statusCode, message, error };
+        return {
+          statusCode,
+          message,
+          error,
+          ...(code ? { code } : {}),
+          ...(position ? { position } : {}),
+        };
       }
 
       return { statusCode, message: exception.message, error: fallbackError };

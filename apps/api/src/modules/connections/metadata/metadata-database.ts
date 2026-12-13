@@ -28,6 +28,26 @@ const MIGRATIONS: readonly { version: number; up: string }[] = [
       CREATE INDEX connections_name_idx ON connections (name COLLATE NOCASE);
     `,
   },
+  {
+    version: 2,
+    up: `
+      CREATE TABLE query_history (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL,
+        connection_name TEXT NOT NULL,
+        database_name TEXT NOT NULL,
+        sql_text TEXT NOT NULL,
+        status TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        row_count INTEGER NOT NULL,
+        error_message TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX query_history_context_idx
+        ON query_history (connection_id, database_name, created_at DESC);
+    `,
+  },
 ];
 
 const DATABASE_FILE_NAME = "rowscope.sqlite";

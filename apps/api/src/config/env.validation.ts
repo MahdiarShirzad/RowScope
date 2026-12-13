@@ -11,6 +11,10 @@ const environmentSchema = z.object({
   CORS_ORIGINS: z.string().min(1).default("http://localhost:3000,http://127.0.0.1:3000"),
   /** Directory for local, non-sensitive metadata (SQLite database, WAL files). */
   ROWSCOPE_DATA_DIR: z.string().min(1).default(".data"),
+  /** Maximum time one SQL Workspace statement may run. */
+  ROWSCOPE_SQL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(30_000),
+  /** Maximum rows returned to the SQL Workspace for one execution. */
+  ROWSCOPE_SQL_MAX_ROWS: z.coerce.number().int().min(1).max(10_000).default(1_000),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

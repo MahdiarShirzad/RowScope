@@ -206,6 +206,11 @@ export class ConnectionService {
     return this.#runtimeConfig(record);
   }
 
+  /** Saved display name for non-sensitive context such as query history. */
+  nameFor(id: string): string {
+    return this.#findRecord(id).name;
+  }
+
   status(id: string): ConnectionStatusResponse {
     this.#findRecord(id);
 

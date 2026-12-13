@@ -28,6 +28,6 @@ import { ConnectionPoolManager } from "./pool-manager.js";
     ConnectionPoolManager,
     ConnectionService,
   ],
-  exports: [ConnectionService, ConnectionPoolManager],
+  exports: [ConnectionService, ConnectionPoolManager, MetadataDatabase],
 })
 export class ConnectionsModule {}
