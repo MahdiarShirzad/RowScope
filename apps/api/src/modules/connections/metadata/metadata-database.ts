@@ -1,0 +1,78 @@
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+import Database from "better-sqlite3";
+
+/**
+ * Schema migrations are append-only. Each entry is applied exactly once and
+ * recorded in SQLite's `user_version`, so upgrading RowScope never destroys
+ * saved connection metadata.
+ */
+const MIGRATIONS: readonly { version: number; up: string }[] = [
+  {
+    version: 1,
+    up: `
+      CREATE TABLE connections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        host TEXT NOT NULL,
+        port INTEGER NOT NULL,
+        database_name TEXT NOT NULL,
+        username TEXT NOT NULL,
+        ssl_mode TEXT NOT NULL,
+        credential_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX connections_name_idx ON connections (name COLLATE NOCASE);
+    `,
+  },
+];
+
+const DATABASE_FILE_NAME = "rowscope.sqlite";
+
+/**
+ * Owns the local SQLite database that stores non-sensitive connection
+ * metadata. Secrets never belong in this database.
+ */
+export class MetadataDatabase {
+  readonly #database: Database.Database;
+
+  constructor(dataDirectory: string) {
+    const directory = resolve(dataDirectory);
+    mkdirSync(directory, { recursive: true });
+
+    this.#database = new Database(join(directory, DATABASE_FILE_NAME));
+    this.#database.pragma("journal_mode = WAL");
+    this.#database.pragma("foreign_keys = ON");
+    this.#database.pragma("busy_timeout = 5000");
+
+    this.#migrate();
+  }
+
+  get connection(): Database.Database {
+    return this.#database;
+  }
+
+  close(): void {
+    if (this.#database.open) {
+      this.#database.close();
+    }
+  }
+
+  #migrate(): void {
+    const appliedVersion = this.#database.pragma("user_version", { simple: true }) as number;
+
+    for (const migration of MIGRATIONS) {
+      if (migration.version <= appliedVersion) {
+        continue;
+      }
+
+      this.#database.transaction(() => {
+        this.#database.exec(migration.up);
+        this.#database.pragma(`user_version = ${migration.version}`);
+      })();
+    }
+  }
+}

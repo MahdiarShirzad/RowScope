@@ -9,6 +9,8 @@ const environmentSchema = z.object({
   HOST: z.string().min(1).default("127.0.0.1"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
   CORS_ORIGINS: z.string().min(1).default("http://localhost:3000,http://127.0.0.1:3000"),
+  /** Directory for local, non-sensitive metadata (SQLite database, WAL files). */
+  ROWSCOPE_DATA_DIR: z.string().min(1).default(".data"),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;
