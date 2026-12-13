@@ -448,7 +448,7 @@ export async function readPrimaryKey(
           FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
           JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
           ORDER BY k.ord
-        ) AS columns
+        )::text[] AS columns
       FROM pg_constraint con
       WHERE con.conrelid = $1::oid
         AND con.contype = 'p'
@@ -476,13 +476,13 @@ export async function readForeignKeys(pool: Pool, relationOid: string): Promise<
           FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
           JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
           ORDER BY k.ord
-        ) AS source_columns,
+        )::text[] AS source_columns,
         ARRAY(
           SELECT a.attname
           FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
           JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum
           ORDER BY k.ord
-        ) AS referenced_columns,
+        )::text[] AS referenced_columns,
         CASE con.confupdtype
           WHEN 'a' THEN 'no_action'
           WHEN 'r' THEN 'restrict'
@@ -599,7 +599,7 @@ export async function readIndexes(pool: Pool, relationOid: string): Promise<Inde
           JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum
           WHERE k.ord > ix.indnkeyatts
           ORDER BY k.ord
-        ) AS included_columns
+        )::text[] AS included_columns
       FROM pg_index ix
       JOIN pg_class i ON i.oid = ix.indexrelid
       JOIN pg_am am ON am.oid = i.relam
@@ -639,7 +639,7 @@ export async function readConstraints(pool: Pool, relationOid: string): Promise<
           FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
           JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
           ORDER BY k.ord
-        ) AS columns,
+        )::text[] AS columns,
         pg_get_constraintdef(con.oid, true) AS definition,
         con.condeferrable AS deferrable,
         con.condeferred AS initially_deferred,
@@ -651,7 +651,7 @@ export async function readConstraints(pool: Pool, relationOid: string): Promise<
           FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
           JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum
           ORDER BY k.ord
-        ) AS referenced_columns
+        )::text[] AS referenced_columns
       FROM pg_constraint con
       LEFT JOIN pg_class ref ON ref.oid = con.confrelid
       LEFT JOIN pg_namespace ref_ns ON ref_ns.oid = ref.relnamespace
