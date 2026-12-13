@@ -169,6 +169,14 @@ describe("ORDER BY", () => {
     expect(result.tieBreakerColumns).toEqual(["order_id"]);
   });
 
+  it("keeps primary-key ordering when the requested sort covers the key", () => {
+    const result = buildOrderBy([{ column: "id", direction: "desc" }], ["id"], "table");
+
+    expect(result.sql).toBe('"id" DESC');
+    expect(result.mode).toBe("primary_key");
+    expect(result.tieBreakerColumns).toEqual([]);
+  });
+
   it("falls back to ctid for physical relations without a primary key", () => {
     const result = buildOrderBy([], [], "table");
 

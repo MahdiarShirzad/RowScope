@@ -238,8 +238,11 @@ export function buildOrderBy(
 
   let mode: DataOrderingMode = "primary_key";
   let stable = true;
+  // A requested sort that already contains every key column is unique on its own.
+  const coversPrimaryKey =
+    primaryKeyColumns.length > 0 && primaryKeyColumns.every((column) => seen.has(column));
 
-  if (tieBreakerColumns.length === 0) {
+  if (tieBreakerColumns.length === 0 && !coversPrimaryKey) {
     if (PHYSICAL_KINDS.includes(kind)) {
       // `ctid` is unique per stored row version, so paging stays deterministic
       // while the data does not change. It is not a durable row identity.
