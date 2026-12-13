@@ -95,6 +95,15 @@ async function requestVoid(path: string, init?: RequestInit): Promise<void> {
   }
 }
 
+/** Shared typed GET used by the explorer client. */
+export async function getJson<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  return request(path, schema, { signal });
+}
+
 export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return request(API_ROUTES.health, healthResponseSchema, { signal });
 }
