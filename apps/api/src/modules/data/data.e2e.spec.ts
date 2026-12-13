@@ -82,6 +82,7 @@ class ScriptedClient {
   constructor(
     private readonly handler: (sql: string, params?: unknown[]) => unknown[],
     private readonly record: (sql: string, params?: unknown[]) => void,
+    private readonly countRows: (sql: string) => number = () => 0,
   ) {}
 
   async query(sql: string, params?: unknown[]): Promise<QueryResult> {
@@ -91,7 +92,9 @@ class ScriptedClient {
       return { rows: [] } as unknown as QueryResult;
     }
 
-    return { rows: this.handler(sql, params) } as unknown as QueryResult;
+    const rows = this.handler(sql, params);
+
+    return { rows, rowCount: this.countRows(sql) } as unknown as QueryResult;
   }
 
   release(): void {}
@@ -100,14 +103,30 @@ class ScriptedClient {
 class ScriptedPool {
   readonly queries: Array<{ sql: string; params?: unknown[] }> = [];
   relationExists = true;
+  relationKind = "table";
+  rowExists = true;
+  deletionSucceeds = true;
+  mutationRows: unknown[] = [rowSample];
 
   #handler = (sql: string): unknown[] => {
+    if (sql.startsWith("INSERT") || sql.startsWith("UPDATE")) {
+      return this.mutationRows;
+    }
+
+    if (sql.startsWith("DELETE")) {
+      return [];
+    }
+
+    if (sql.startsWith("SELECT 1 AS present")) {
+      return this.rowExists ? [{ present: 1 }] : [];
+    }
+
     if (sql.includes("FROM pg_database d")) {
       return [databaseRow];
     }
 
     if (sql.includes("has_table_privilege(c.oid, 'SELECT')")) {
-      return this.relationExists ? [relationRow] : [];
+      return this.relationExists ? [{ ...relationRow, kind: this.relationKind }] : [];
     }
 
     if (sql.includes("FROM pg_attribute a")) {
@@ -132,7 +151,11 @@ class ScriptedPool {
   }
 
   async connect(): Promise<ScriptedClient> {
-    return new ScriptedClient(this.#handler, (sql, params) => this.queries.push({ sql, params }));
+    return new ScriptedClient(
+      this.#handler,
+      (sql, params) => this.queries.push({ sql, params }),
+      (sql) => (sql.startsWith("DELETE") ? (this.deletionSucceeds ? 1 : 0) : 0),
+    );
   }
 }
 
@@ -206,7 +229,7 @@ describe("data browser API (e2e)", () => {
       total: { mode: "exact", value: 120 },
       ordering: { mode: "primary_key", stable: true },
     });
-    expect(response.body.rows).toEqual([{ values: rowSample }]);
+    expect(response.body.rows).toEqual([{ values: rowSample, version: null }]);
     expect(response.body.columns.map((column: { name: string }) => column.name)).toEqual([
       "id",
       "note",
@@ -283,5 +306,111 @@ describe("data browser API (e2e)", () => {
     active = false;
 
     await server().get(rowsPath()).expect(409);
+  });
+
+  it("inserts a record and omits defaulted columns", async () => {
+    const response = await server()
+      .post(rowsPath())
+      .send({ values: { note: "new" } })
+      .expect(201);
+
+    expect(response.body.row.values).toEqual(rowSample);
+    expect(response.body.editing.editable).toBe(true);
+
+    const insert = pool.queries.find((entry) => entry.sql.startsWith("INSERT"));
+
+    expect(insert?.sql.split(" RETURNING ")[0]).toContain('("note")');
+    expect(insert?.sql.split(" RETURNING ")[0]).not.toContain('"id"');
+    expect(insert?.params).toEqual(["new"]);
+  });
+
+  it("updates a record by primary key and version", async () => {
+    const response = await server()
+      .patch(rowsPath())
+      .send({
+        primaryKey: { id: "9007199254740993" },
+        changes: { note: "changed" },
+        expectedVersion: "700",
+      })
+      .expect(200);
+
+    expect(response.body.row.values.note).toBe("hello");
+
+    const update = pool.queries.find((entry) => entry.sql.startsWith("UPDATE"));
+
+    expect(update?.sql).toContain('WHERE "id" = $2 AND xmin::text = $3');
+    expect(update?.params).toEqual(["changed", "9007199254740993", "700"]);
+  });
+
+  it("returns 409 for a stale version and 404 for a missing row", async () => {
+    pool.mutationRows = [];
+
+    await server()
+      .patch(rowsPath())
+      .send({ primaryKey: { id: "1" }, changes: { note: "x" }, expectedVersion: "700" })
+      .expect(409);
+
+    pool.rowExists = false;
+
+    await server()
+      .patch(rowsPath())
+      .send({ primaryKey: { id: "1" }, changes: { note: "x" }, expectedVersion: "700" })
+      .expect(404);
+  });
+
+  it("deletes a record and reports a stale delete as a conflict", async () => {
+    await server()
+      .delete(rowsPath())
+      .send({ primaryKey: { id: "1" }, expectedVersion: "700" })
+      .expect(200);
+
+    pool.deletionSucceeds = false;
+    pool.rowExists = true;
+
+    await server()
+      .delete(rowsPath())
+      .send({ primaryKey: { id: "1" }, expectedVersion: "700" })
+      .expect(409);
+  });
+
+  it("rejects invalid mutation payloads and read-only relations", async () => {
+    await server()
+      .post(rowsPath())
+      .send({ values: { id: "1" } })
+      .expect(400);
+    await server()
+      .post(rowsPath())
+      .send({ values: { missing: "1" } })
+      .expect(400);
+    await server()
+      .post(rowsPath())
+      .send({ values: { note: 5 } })
+      .expect(400);
+    await server()
+      .patch(rowsPath())
+      .send({ primaryKey: { id: "1" }, changes: {} })
+      .expect(400);
+    await server()
+      .patch(rowsPath())
+      .send({ primaryKey: {}, changes: { note: "x" } })
+      .expect(400);
+    await server()
+      .delete(rowsPath())
+      .send({ primaryKey: { id: "1" }, expectedVersion: "not a version" })
+      .expect(400);
+
+    pool.relationKind = "view";
+
+    await server()
+      .post(rowsPath())
+      .send({ values: { note: "x" } })
+      .expect(400);
+  });
+
+  it("does not expose raw database errors or credentials", async () => {
+    const response = await server().get(rowsPath()).expect(200);
+
+    expect(JSON.stringify(response.body)).not.toContain("secret");
+    expect(JSON.stringify(response.body)).not.toContain("SELECT");
   });
 });
