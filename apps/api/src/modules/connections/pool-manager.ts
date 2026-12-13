@@ -12,9 +12,31 @@ export interface ConnectionState {
 
 interface ManagedConnection {
   status: ConnectionStatus;
+  /** Database configured on the saved connection served by the primary pool. */
+  database: string;
   pool?: Pool;
   lastError?: string;
 }
+
+interface ManagedDatabasePool {
+  pool: Pool;
+  database: string;
+}
+
+/** Raised when a caller asks for a pool on a connection that is not active. */
+export class ConnectionNotActiveError extends Error {
+  constructor(readonly connectionId: string) {
+    super("The connection is not active.");
+    this.name = "ConnectionNotActiveError";
+  }
+}
+
+/**
+ * Bound the number of database-specific pools one active server connection may
+ * hold. Metadata browsing can touch many databases; this keeps a single saved
+ * connection from exhausting the server's connection limit.
+ */
+const MAX_DATABASE_POOLS_PER_CONNECTION = 4;
 
 /**
  * Serializes lifecycle operations per connection. Without this, two concurrent
@@ -42,6 +64,7 @@ class OperationQueue {
 @Injectable()
 export class ConnectionPoolManager implements OnModuleDestroy {
   readonly #connections = new Map<string, ManagedConnection>();
+  readonly #databasePools = new Map<string, Map<string, ManagedDatabasePool>>();
   readonly #queues = new Map<string, OperationQueue>();
   readonly #logger = new Logger(ConnectionPoolManager.name);
 
@@ -71,6 +94,9 @@ export class ConnectionPoolManager implements OnModuleDestroy {
         await this.#endPool(existing.pool);
       }
 
+      // A new primary session invalidates every database target opened by the
+      // previous session, even if the saved connection was only in an error state.
+      await this.#closeDatabasePools(connectionId);
       this.#connections.delete(connectionId);
 
       const pool = new Pool(buildPoolConfig(config));
@@ -78,7 +104,11 @@ export class ConnectionPoolManager implements OnModuleDestroy {
         this.#handlePoolError(connectionId, pool, error);
       });
 
-      this.#connections.set(connectionId, { status: "connecting", pool });
+      this.#connections.set(connectionId, {
+        status: "connecting",
+        database: config.database,
+        pool,
+      });
 
       try {
         // A Pool is lazy; this query is the actual connection verification.
@@ -86,7 +116,11 @@ export class ConnectionPoolManager implements OnModuleDestroy {
       } catch (error) {
         const lastError = describeConnectionFailure(error);
         await this.#endPool(pool);
-        this.#connections.set(connectionId, { status: "error", lastError });
+        this.#connections.set(connectionId, {
+          status: "error",
+          database: config.database,
+          lastError,
+        });
         this.#logger.warn(`PostgreSQL connection ${connectionId} failed: ${lastError}`);
 
         throw new ConnectionAttemptError(lastError);
@@ -103,6 +137,79 @@ export class ConnectionPoolManager implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Fast path used by metadata endpoints: return an already-open pool without
+   * reading credentials again. Returns undefined when the connection is not
+   * active or the target has not been opened yet.
+   */
+  getActiveDatabasePool(connectionId: string, database: string): Pool | undefined {
+    const connection = this.#connections.get(connectionId);
+
+    if (!connection || connection.status !== "connected" || !connection.pool) {
+      return undefined;
+    }
+
+    if (database === connection.database) {
+      return connection.pool;
+    }
+
+    return this.#databasePools.get(connectionId)?.get(database)?.pool;
+  }
+
+  /**
+   * Return a verified pool that is bound to the requested database. The primary
+   * pool is reused for the saved connection's own database; every other target
+   * receives a lazily created, bounded, and reused pool. Pools are closed on
+   * disconnect, delete, reconnect, and shutdown.
+   */
+  async getDatabasePool(
+    connectionId: string,
+    config: ResolvedConnectionConfig,
+    database: string,
+  ): Promise<Pool> {
+    return this.#queueFor(connectionId).run(async () => {
+      const connection = this.#connections.get(connectionId);
+
+      if (!connection || connection.status !== "connected" || !connection.pool) {
+        throw new ConnectionNotActiveError(connectionId);
+      }
+
+      if (database === connection.database) {
+        return connection.pool;
+      }
+
+      const pools = this.#poolsFor(connectionId);
+      const existing = pools.get(database);
+
+      if (existing) {
+        // Refresh insertion order so the least recently used pool is evicted.
+        pools.delete(database);
+        pools.set(database, existing);
+
+        return existing.pool;
+      }
+
+      await this.#evictDatabasePoolIfNeeded(connectionId, pools);
+
+      const pool = new Pool(buildPoolConfig({ ...config, database }));
+      pool.on("error", (error: unknown) => {
+        this.#handleDatabasePoolError(connectionId, database, pool, error);
+      });
+
+      try {
+        await pool.query("SELECT 1");
+      } catch (error) {
+        await this.#endPool(pool);
+
+        throw new ConnectionAttemptError(describeConnectionFailure(error));
+      }
+
+      pools.set(database, { pool, database });
+
+      return pool;
+    });
+  }
+
   async disconnect(connectionId: string): Promise<ConnectionState> {
     return this.#queueFor(connectionId).run(async () => {
       const existing = this.#connections.get(connectionId);
@@ -111,8 +218,10 @@ export class ConnectionPoolManager implements OnModuleDestroy {
         return { status: "disconnected" };
       }
 
+      existing.status = "disconnecting";
+      await this.#closeDatabasePools(connectionId);
+
       if (existing.pool) {
-        existing.status = "disconnecting";
         await this.#endPool(existing.pool);
       }
 
@@ -124,11 +233,17 @@ export class ConnectionPoolManager implements OnModuleDestroy {
 
   /** Close every pool. Called once during application shutdown. */
   async closeAll(): Promise<void> {
-    const pools = [...this.#connections.values()]
-      .map((connection) => connection.pool)
-      .filter((pool): pool is Pool => pool !== undefined);
+    const pools = [
+      ...[...this.#connections.values()]
+        .map((connection) => connection.pool)
+        .filter((pool): pool is Pool => pool !== undefined),
+      ...[...this.#databasePools.values()].flatMap((targets) =>
+        [...targets.values()].map((target) => target.pool),
+      ),
+    ];
 
     this.#connections.clear();
+    this.#databasePools.clear();
     await Promise.allSettled(pools.map((pool) => pool.end()));
   }
 
@@ -146,6 +261,76 @@ export class ConnectionPoolManager implements OnModuleDestroy {
     connection.status = "error";
     connection.lastError = describeConnectionFailure(error);
     this.#logger.warn(`PostgreSQL pool for connection ${connectionId} reported an error.`);
+  }
+
+  /**
+   * A database-specific pool failing must not poison the primary connection
+   * state. Drop and close only the affected target so a later request can retry.
+   */
+  #handleDatabasePoolError(
+    connectionId: string,
+    database: string,
+    pool: Pool,
+    error: unknown,
+  ): void {
+    const pools = this.#databasePools.get(connectionId);
+    const entry = pools?.get(database);
+
+    if (!entry || entry.pool !== pool) {
+      return;
+    }
+
+    pools?.delete(database);
+    void this.#endPool(pool);
+    this.#logger.warn(
+      `PostgreSQL pool for connection ${connectionId} database "${database}" reported an error: ${describeConnectionFailure(error)}`,
+    );
+  }
+
+  #poolsFor(connectionId: string): Map<string, ManagedDatabasePool> {
+    const existing = this.#databasePools.get(connectionId);
+
+    if (existing) {
+      return existing;
+    }
+
+    const pools = new Map<string, ManagedDatabasePool>();
+    this.#databasePools.set(connectionId, pools);
+
+    return pools;
+  }
+
+  async #evictDatabasePoolIfNeeded(
+    connectionId: string,
+    pools: Map<string, ManagedDatabasePool>,
+  ): Promise<void> {
+    if (pools.size < MAX_DATABASE_POOLS_PER_CONNECTION) {
+      return;
+    }
+
+    const oldest = pools.entries().next();
+
+    if (oldest.done) {
+      return;
+    }
+
+    const [database, entry] = oldest.value;
+    pools.delete(database);
+    await this.#endPool(entry.pool);
+    this.#logger.debug(
+      `Evicted least recently used database pool "${database}" for connection ${connectionId}.`,
+    );
+  }
+
+  async #closeDatabasePools(connectionId: string): Promise<void> {
+    const pools = this.#databasePools.get(connectionId);
+
+    if (!pools) {
+      return;
+    }
+
+    this.#databasePools.delete(connectionId);
+    await Promise.allSettled([...pools.values()].map((entry) => entry.pool.end()));
   }
 
   #queueFor(connectionId: string): OperationQueue {

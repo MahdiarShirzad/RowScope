@@ -188,6 +188,24 @@ export class ConnectionService {
     return { id, ...state };
   }
 
+  /**
+   * Resolve the runtime configuration for an active connection. Explorer
+   * requests must never operate on a saved but disconnected connection, and the
+   * password is read from the OS credential store only on the server.
+   */
+  async requireActiveConfig(id: string): Promise<ResolvedConnectionConfig> {
+    const record = this.#findRecord(id);
+    const state = this.pools.getState(id);
+
+    if (state.status !== "connected") {
+      throw new ConflictException(
+        "The connection is not active. Connect it before exploring its databases.",
+      );
+    }
+
+    return this.#runtimeConfig(record);
+  }
+
   status(id: string): ConnectionStatusResponse {
     this.#findRecord(id);
 

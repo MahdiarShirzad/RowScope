@@ -337,6 +337,28 @@ describe("ConnectionService", () => {
       expect(pools.connect).not.toHaveBeenCalled();
     });
 
+    it("exposes runtime configuration only for active connections", async () => {
+      const created = await service.create(fieldsInput());
+
+      await expect(service.requireActiveConfig(created.id)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+
+      pools.states.set(created.id, { status: "connected" });
+
+      await expect(service.requireActiveConfig(created.id)).resolves.toMatchObject({
+        host: "127.0.0.1",
+        database: "app",
+        password: "initial-secret",
+      });
+    });
+
+    it("returns 404 when runtime configuration is requested for an unknown connection", async () => {
+      await expect(service.requireActiveConfig(randomUUID())).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
     it("maps pool failures to a sanitized 502 response", async () => {
       const created = await service.create(fieldsInput());
       pools.connect.mockRejectedValueOnce(new ConnectionAttemptError("Connection refused."));
