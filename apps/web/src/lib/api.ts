@@ -104,6 +104,15 @@ export async function getJson<T>(
   return request(path, schema, { signal });
 }
 
+/** Shared typed request for JSON bodies, including record mutations. */
+export async function sendJson<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  init: RequestInit,
+): Promise<T> {
+  return request(path, schema, init);
+}
+
 export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return request(API_ROUTES.health, healthResponseSchema, { signal });
 }

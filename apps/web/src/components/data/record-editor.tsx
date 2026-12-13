@@ -1,0 +1,666 @@
+"use client";
+
+import type {
+  DataCellValue,
+  DataEditingInfo,
+  DataMutationResponse,
+  DataMutationScalar,
+  DataMutationValue,
+  DataMutationValues,
+  DataRow,
+  RelationColumn,
+} from "@rowscope/shared-types";
+import { columnCategory } from "@rowscope/shared-types";
+import { Badge } from "@rowscope/ui/components/badge";
+import { Button } from "@rowscope/ui/components/button";
+import { Input } from "@rowscope/ui/components/input";
+import { cn } from "@rowscope/ui/lib/utils";
+import { Loader2, Save, TriangleAlert, X } from "lucide-react";
+import { useState } from "react";
+
+import { insertRecord, updateRecord } from "@/lib/mutation-api";
+
+import { fullCellText, isByteaCell } from "./cell-value";
+
+interface FieldDraft {
+  /** Included in the INSERT payload. UPDATE sends only changed fields. */
+  included: boolean;
+  isNull: boolean;
+  text: string;
+}
+
+const INTEGER_PATTERN = /^[+-]?\d+$/;
+const NUMERIC_PATTERN = /^[+-]?\d+(?:\.\d+)?$/;
+
+function hasDefault(column: RelationColumn): boolean {
+  return column.defaultValue !== null || column.isGenerated || column.isIdentity;
+}
+
+function textForValue(column: RelationColumn, value: DataCellValue): string {
+  if (value === null) {
+    return "";
+  }
+
+  if (isByteaCell(value)) {
+    return "";
+  }
+
+  if (Array.isArray(value)) {
+    return JSON.stringify(value);
+  }
+
+  if (columnCategory(column) === "json") {
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+
+  return String(value);
+}
+
+function initialDraft(
+  column: RelationColumn,
+  mode: "insert" | "edit",
+  value: DataCellValue,
+): FieldDraft {
+  if (mode === "edit") {
+    return { included: true, isNull: value === null, text: textForValue(column, value) };
+  }
+
+  const required = !column.nullable && !hasDefault(column);
+
+  return { included: required, isNull: false, text: "" };
+}
+
+function draftDiffers(field: FieldDraft, original: FieldDraft): boolean {
+  return (
+    field.included !== original.included ||
+    field.isNull !== original.isNull ||
+    field.text !== original.text
+  );
+}
+
+function fieldError(column: RelationColumn, field: FieldDraft): string | null {
+  if (!field.included) {
+    return null;
+  }
+
+  if (field.isNull) {
+    return column.nullable ? null : "This column cannot be NULL.";
+  }
+
+  const category = columnCategory(column);
+  const text = field.text;
+  const empty = text.trim().length === 0;
+
+  switch (category) {
+    case "number": {
+      if (empty || !Number.isFinite(Number(text))) {
+        return "Enter a number or set NULL.";
+      }
+
+      return null;
+    }
+    case "bigint": {
+      if (!INTEGER_PATTERN.test(text)) {
+        return "Enter a whole number. Big integers are sent as text to keep precision.";
+      }
+
+      return null;
+    }
+    case "numeric": {
+      if (!NUMERIC_PATTERN.test(text)) {
+        return "Enter a decimal number. Numeric values are sent as text to keep precision.";
+      }
+
+      return null;
+    }
+    case "boolean": {
+      return text === "true" || text === "false" ? null : "Choose true or false.";
+    }
+    case "json": {
+      try {
+        JSON.parse(text);
+      } catch {
+        return "This is not valid JSON.";
+      }
+
+      return null;
+    }
+    case "array": {
+      try {
+        const parsed: unknown = JSON.parse(text);
+
+        if (!Array.isArray(parsed)) {
+          return 'Use a JSON array, for example ["a", "b"].';
+        }
+
+        if (parsed.some((entry) => entry === null || typeof entry === "object")) {
+          return "Array elements must be text, numbers, or booleans.";
+        }
+      } catch {
+        return "This is not valid JSON for an array.";
+      }
+
+      return null;
+    }
+    case "uuid": {
+      return empty ? "Enter a UUID or set NULL." : null;
+    }
+    case "date":
+    case "time":
+    case "timestamp":
+    case "timestamptz": {
+      return empty ? "Enter a date/time value or set NULL." : null;
+    }
+    case "binary":
+    case "range":
+    case "other": {
+      return "This column cannot be edited.";
+    }
+    default: {
+      return null;
+    }
+  }
+}
+
+function mutationValue(column: RelationColumn, field: FieldDraft): DataMutationValue {
+  if (field.isNull) {
+    return null;
+  }
+
+  const category = columnCategory(column);
+
+  if (category === "array") {
+    return JSON.parse(field.text) as DataMutationScalar[];
+  }
+
+  if (category === "boolean") {
+    return field.text === "true";
+  }
+
+  return field.text;
+}
+
+function scalarValue(value: DataCellValue): DataMutationScalar | null {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+
+  return null;
+}
+
+function readOnlyNote(column: RelationColumn, editable: boolean): string | null {
+  if (editable) {
+    return null;
+  }
+
+  if (column.isPrimaryKey) {
+    return "Primary key — immutable";
+  }
+
+  if (column.isGenerated) {
+    return "Generated by PostgreSQL";
+  }
+
+  if (column.isIdentity) {
+    return "Identity — generated by PostgreSQL";
+  }
+
+  return "Read-only type";
+}
+
+export function RecordEditor({
+  connectionId,
+  database,
+  schema,
+  relation,
+  mode,
+  columns,
+  editing,
+  row,
+  rowNumber,
+  onClose,
+  onSaved,
+}: {
+  connectionId: string;
+  database: string;
+  schema: string;
+  relation: string;
+  mode: "insert" | "edit";
+  columns: RelationColumn[];
+  editing: DataEditingInfo;
+  row: DataRow | null;
+  rowNumber: number | null;
+  onClose: () => void;
+  onSaved: (result: DataMutationResponse) => void;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, FieldDraft>>(() =>
+    Object.fromEntries(
+      columns.map((column) => [
+        column.name,
+        initialDraft(column, mode, row?.values[column.name] ?? null),
+      ]),
+    ),
+  );
+  const [initial] = useState(() => drafts);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+
+  const editableColumns = mode === "insert" ? editing.insertColumns : editing.updateColumns;
+  const isEditable = (column: RelationColumn) => editableColumns.includes(column.name);
+  const dirty = columns.some((column) => {
+    const field = drafts[column.name]!;
+    const original = initial[column.name]!;
+
+    return mode === "edit" ? draftDiffers(field, original) : field.included;
+  });
+
+  const updateField = (name: string, patch: Partial<FieldDraft>) => {
+    setDrafts((current) => ({ ...current, [name]: { ...current[name]!, ...patch } }));
+    setErrors((current) => {
+      if (!(name in current)) {
+        return current;
+      }
+
+      const next = { ...current };
+      delete next[name];
+
+      return next;
+    });
+    setFormError(null);
+  };
+
+  const requestClose = () => {
+    if (dirty) {
+      setDiscardOpen(true);
+
+      return;
+    }
+
+    onClose();
+  };
+
+  const save = async () => {
+    if (saving) {
+      return;
+    }
+
+    const nextErrors: Record<string, string> = {};
+
+    for (const column of columns) {
+      if (!isEditable(column)) {
+        continue;
+      }
+
+      const field = drafts[column.name]!;
+
+      if (mode === "insert" && !field.included) {
+        continue;
+      }
+
+      if (mode === "edit" && !draftDiffers(field, initial[column.name]!)) {
+        continue;
+      }
+
+      const error = fieldError(column, field);
+
+      if (error) {
+        nextErrors[column.name] = error;
+      }
+    }
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormError("Fix the highlighted fields before saving.");
+
+      return;
+    }
+
+    const values: DataMutationValues = {};
+
+    for (const column of columns) {
+      if (!isEditable(column)) {
+        continue;
+      }
+
+      const field = drafts[column.name]!;
+
+      if (mode === "insert" && !field.included) {
+        continue;
+      }
+
+      if (mode === "edit" && !draftDiffers(field, initial[column.name]!)) {
+        continue;
+      }
+
+      values[column.name] = mutationValue(column, field);
+    }
+
+    setSaving(true);
+    setFormError(null);
+
+    try {
+      if (mode === "insert") {
+        const result = await insertRecord(connectionId, database, schema, relation, values);
+
+        onSaved(result);
+
+        return;
+      }
+
+      if (!row) {
+        setFormError("The record values are not loaded. Close the editor and try again.");
+
+        return;
+      }
+
+      if (Object.keys(values).length === 0) {
+        setFormError("No changes to save.");
+
+        return;
+      }
+
+      if (!row.version) {
+        setFormError("This row has no version token. Refresh the records and try again.");
+
+        return;
+      }
+
+      const primaryKey: Record<string, DataMutationScalar> = {};
+
+      for (const name of editing.primaryKeyColumns) {
+        const value = scalarValue(row.values[name] ?? null);
+
+        if (value === null) {
+          setFormError("A primary key value is missing, so the record cannot be identified.");
+
+          return;
+        }
+
+        primaryKey[name] = value;
+      }
+
+      const result = await updateRecord(connectionId, database, schema, relation, {
+        primaryKey,
+        changes: values,
+        expectedVersion: row.version,
+      });
+
+      onSaved(result);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "The record could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <aside
+      role="dialog"
+      aria-label={mode === "insert" ? "Add record" : `Edit row ${rowNumber}`}
+      className="bg-card absolute inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l shadow-xl"
+    >
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-sm font-semibold tracking-tight">
+            {mode === "insert" ? "Add record" : `Edit row ${rowNumber}`}
+          </h2>
+          <Badge variant="outline" className="shrink-0">
+            {schema}.{relation}
+          </Badge>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-6"
+          aria-label="Close record editor"
+          onClick={requestClose}
+          disabled={saving}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {formError ? (
+          <p
+            role="alert"
+            className="border-destructive/40 bg-destructive/10 text-destructive m-3 flex items-start gap-2 rounded border px-2 py-1.5 text-[11px]"
+          >
+            <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+            {formError}
+          </p>
+        ) : null}
+
+        <div className="divide-border divide-y">
+          {columns.map((column) => {
+            const field = drafts[column.name]!;
+            const editable = isEditable(column);
+            const category = columnCategory(column);
+            const note = readOnlyNote(column, editable);
+            const inputId = `record-field-${column.name}`;
+            const error = errors[column.name];
+            const showDefaultToggle = mode === "insert" && hasDefault(column) && editable;
+            const showIncludeToggle =
+              mode === "insert" && editable && !hasDefault(column) && column.nullable;
+            const disabled = !editable || field.isNull || (mode === "insert" && !field.included);
+
+            return (
+              <div key={column.name} className="px-3 py-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                  <label
+                    htmlFor={editable ? inputId : undefined}
+                    className="font-mono text-[12px] font-medium"
+                  >
+                    {column.name}
+                  </label>
+                  <span className="text-muted-foreground font-mono text-[10px]">
+                    {column.dataType}
+                    {column.nullable ? " null" : " not null"}
+                    {hasDefault(column) ? " default" : ""}
+                  </span>
+                </div>
+
+                <div className="mt-0.5 flex flex-wrap gap-1">
+                  {column.isPrimaryKey ? <Badge variant="secondary">PK</Badge> : null}
+                  {column.isIdentity ? <Badge variant="outline">Identity</Badge> : null}
+                  {column.isGenerated ? <Badge variant="outline">Generated</Badge> : null}
+                  {note ? (
+                    <span className="text-muted-foreground text-[10px] italic">{note}</span>
+                  ) : null}
+                </div>
+
+                {!editable ? (
+                  <p
+                    className={cn(
+                      "bg-secondary/50 mt-1 rounded px-2 py-1 font-mono text-[11px] break-all",
+                      (row?.values[column.name] ?? null) === null && "text-muted-foreground italic",
+                    )}
+                  >
+                    {row?.values[column.name] === undefined
+                      ? "—"
+                      : fullCellText(row.values[column.name] ?? null)}
+                  </p>
+                ) : (
+                  <>
+                    {showDefaultToggle ? (
+                      <label className="text-muted-foreground mt-1 flex items-center gap-1.5 text-[10px]">
+                        <input
+                          type="checkbox"
+                          aria-label={`Use default for ${column.name}`}
+                          checked={!field.included}
+                          onChange={(event) =>
+                            updateField(column.name, {
+                              included: !event.target.checked,
+                              isNull: false,
+                            })
+                          }
+                          className="accent-primary size-3"
+                        />
+                        Use database default
+                      </label>
+                    ) : null}
+
+                    {showIncludeToggle ? (
+                      <label className="text-muted-foreground mt-1 flex items-center gap-1.5 text-[10px]">
+                        <input
+                          type="checkbox"
+                          aria-label={`Include ${column.name}`}
+                          checked={field.included}
+                          onChange={(event) =>
+                            updateField(column.name, {
+                              included: event.target.checked,
+                              isNull: false,
+                            })
+                          }
+                          className="accent-primary size-3"
+                        />
+                        Include this column
+                      </label>
+                    ) : null}
+
+                    <div className="mt-1 flex items-start gap-1.5">
+                      {category === "boolean" ? (
+                        <select
+                          id={inputId}
+                          aria-label={`${column.name} value`}
+                          value={field.text}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            updateField(column.name, { text: event.target.value })
+                          }
+                          className="border-border bg-card h-7 min-w-0 flex-1 rounded-md border px-2 font-mono text-xs disabled:opacity-50"
+                        >
+                          <option value="">Choose…</option>
+                          <option value="true">true</option>
+                          <option value="false">false</option>
+                        </select>
+                      ) : category === "json" || category === "array" ? (
+                        <textarea
+                          id={inputId}
+                          aria-label={`${column.name} value`}
+                          value={field.text}
+                          disabled={disabled}
+                          rows={3}
+                          spellCheck={false}
+                          onChange={(event) =>
+                            updateField(column.name, { text: event.target.value })
+                          }
+                          placeholder={category === "array" ? '["a", "b"]' : '{"key": "value"}'}
+                          className="border-border bg-card min-h-16 min-w-0 flex-1 rounded-md border px-2 py-1 font-mono text-xs disabled:opacity-50"
+                        />
+                      ) : (
+                        <Input
+                          id={inputId}
+                          aria-label={`${column.name} value`}
+                          value={field.text}
+                          disabled={disabled}
+                          type={
+                            category === "number" || category === "bigint" || category === "numeric"
+                              ? "text"
+                              : "text"
+                          }
+                          inputMode={
+                            category === "bigint"
+                              ? "numeric"
+                              : category === "numeric" || category === "number"
+                                ? "decimal"
+                                : undefined
+                          }
+                          placeholder={
+                            category === "bigint" || category === "numeric"
+                              ? "Exact value text"
+                              : category === "timestamptz"
+                                ? "2026-01-02 03:04:05+00"
+                                : undefined
+                          }
+                          onChange={(event) =>
+                            updateField(column.name, { text: event.target.value })
+                          }
+                          className="h-7 min-w-0 flex-1 font-mono text-xs"
+                        />
+                      )}
+
+                      {column.nullable ? (
+                        <Button
+                          type="button"
+                          variant={field.isNull ? "secondary" : "outline"}
+                          size="sm"
+                          className="h-7 shrink-0 px-2 text-[10px]"
+                          aria-label={
+                            field.isNull ? `Set ${column.name} value` : `Set ${column.name} to NULL`
+                          }
+                          disabled={saving}
+                          onClick={() =>
+                            updateField(column.name, {
+                              isNull: !field.isNull,
+                              included: true,
+                            })
+                          }
+                        >
+                          NULL
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    {field.isNull ? (
+                      <p className="text-muted-foreground mt-1 text-[10px] italic">
+                        This column will be set to SQL NULL, not an empty value.
+                      </p>
+                    ) : null}
+                    {error ? (
+                      <p role="alert" className="text-destructive mt-1 text-[10px]">
+                        {error}
+                      </p>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {discardOpen ? (
+        <div
+          role="alert"
+          className="border-border bg-secondary/50 m-3 rounded border px-3 py-2 text-xs"
+        >
+          <p className="font-medium">Discard unsaved changes?</p>
+          <p className="text-muted-foreground mt-1 text-[11px]">
+            Nothing has been sent to PostgreSQL yet.
+          </p>
+          <div className="mt-2 flex justify-end gap-1">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setDiscardOpen(false)}>
+              Keep editing
+            </Button>
+            <Button type="button" variant="destructive" size="sm" onClick={onClose}>
+              Discard changes
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t px-3 py-2">
+        <Button type="button" variant="ghost" size="sm" onClick={requestClose} disabled={saving}>
+          Cancel
+        </Button>
+        <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>
+          {saving ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Save aria-hidden="true" />
+          )}
+          {saving ? "Saving…" : "Save record"}
+        </Button>
+      </div>
+    </aside>
+  );
+}

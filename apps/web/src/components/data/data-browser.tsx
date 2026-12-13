@@ -6,6 +6,7 @@ import type {
   DataFilter,
   DataFilterMode,
   DataRowsResponse,
+  DataRow,
   DataSort,
   RelationColumn,
 } from "@rowscope/shared-types";
@@ -23,18 +24,25 @@ import {
   Columns3,
   Filter,
   Loader2,
+  LockKeyhole,
+  Maximize2,
+  Pencil,
+  Plus,
   RefreshCw,
   Search,
+  Trash2,
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { fetchRows, type RowsRequest } from "@/lib/data-api";
 import { dataKeys, toggleSort, useDebouncedValue } from "@/lib/data";
 
 import { CellValue } from "./cell-value";
+import { DeleteRecordDialog } from "./delete-record-dialog";
 import { FilterPanel } from "./filter-panel";
+import { RecordEditor } from "./record-editor";
 import { RowInspector } from "./row-inspector";
 
 const PAGE_SIZES = [25, 50, 100, 200];
@@ -95,8 +103,23 @@ export function DataBrowser({
     rowNumber: number;
     values: Record<string, DataCellValue>;
   } | null>(null);
+  const [editor, setEditor] = useState<
+    { mode: "insert" } | { mode: "edit"; row: DataRow; rowNumber: number } | null
+  >(null);
+  const [deleting, setDeleting] = useState<{ row: DataRow; rowNumber: number } | null>(null);
+  const [openingEditorRow, setOpeningEditorRow] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const search = useDebouncedValue(searchInput.trim(), SEARCH_DEBOUNCE_MS);
+
+  useEffect(() => {
+    setInspected(null);
+    setEditor(null);
+    setDeleting(null);
+    setOpeningEditorRow(null);
+    setNotice(null);
+    setOffset(0);
+  }, [connectionId, database, schema, relation]);
 
   const request: RowsRequest = {
     offset,
@@ -182,6 +205,97 @@ export function DataBrowser({
     void queryClient.invalidateQueries({
       queryKey: dataKeys.relation(connectionId, database, schema, relation),
     });
+  };
+
+  const openEditor = async (row: DataRow, rowNumber: number) => {
+    if (!data?.editing.editable) {
+      return;
+    }
+
+    if (!row.version) {
+      setNotice("This row has no version token. Refresh the records and try again.");
+
+      return;
+    }
+
+    const allLoaded = knownColumns.every((column) => column.name in row.values);
+
+    if (allLoaded) {
+      setInspected(null);
+      setEditor({ mode: "edit", row, rowNumber });
+
+      return;
+    }
+
+    // Hidden columns are missing from the grid response. Read the row once with
+    // every column so the editor shows real current values and a fresh version.
+    const primaryKeyFilters = data.editing.primaryKeyColumns.map((name) => {
+      const value = row.values[name];
+
+      if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+        return null;
+      }
+
+      return { column: name, operator: "eq" as const, value: String(value) };
+    });
+
+    if (primaryKeyFilters.some((filter) => filter === null)) {
+      setNotice("A primary key value is missing, so the record cannot be opened.");
+
+      return;
+    }
+
+    setOpeningEditorRow(rowNumber);
+    setNotice(null);
+
+    try {
+      const fresh = await fetchRows(connectionId, database, schema, relation, {
+        offset: 0,
+        limit: 1,
+        filters: primaryKeyFilters.filter((filter) => filter !== null),
+        filterMatch: "all",
+        count: "estimate",
+      });
+      const freshRow = fresh.rows[0];
+
+      if (!freshRow) {
+        setNotice("This record no longer exists. The records were refreshed.");
+        refresh();
+
+        return;
+      }
+
+      setInspected(null);
+      setEditor({ mode: "edit", row: freshRow, rowNumber });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "The record could not be loaded.");
+    } finally {
+      setOpeningEditorRow(null);
+    }
+  };
+
+  const handleSaved = (mode: "insert" | "edit") => {
+    setEditor(null);
+    setNotice(mode === "insert" ? "Record inserted." : "Record saved.");
+
+    if (mode === "insert") {
+      setOffset(0);
+    }
+
+    refresh();
+  };
+
+  const handleDeleted = () => {
+    const wasLastRowOnPage = rows.length === 1 && offset > 0;
+
+    setDeleting(null);
+    setNotice("Record deleted.");
+
+    if (wasLastRowOnPage) {
+      setOffset(Math.max(0, offset - limit));
+    }
+
+    refresh();
   };
 
   const totalPages =
@@ -341,10 +455,44 @@ export function DataBrowser({
           />
         </Button>
 
-        <Badge variant="outline" className="ml-auto">
-          Read-only
+        {data?.editing.editable ? (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            className="ml-auto h-7"
+            onClick={() => {
+              setInspected(null);
+              setEditor({ mode: "insert" });
+            }}
+            disabled={openingEditorRow !== null}
+          >
+            <Plus aria-hidden="true" />
+            Add record
+          </Button>
+        ) : null}
+
+        <Badge variant="outline" className={cn("gap-1", !data?.editing.editable && "ml-auto")}>
+          {data?.editing.editable ? null : <LockKeyhole className="size-3" aria-hidden="true" />}
+          {data?.editing.editable ? "Editable" : "Read-only"}
         </Badge>
       </div>
+
+      {notice ? (
+        <p
+          role="status"
+          className="border-border bg-secondary/50 flex items-start gap-1.5 rounded-md border px-2 py-1.5 text-[11px]"
+        >
+          {notice}
+        </p>
+      ) : null}
+
+      {data && !data.editing.editable ? (
+        <p className="text-muted-foreground flex items-start gap-1.5 rounded-md border border-dashed px-2 py-1.5 text-[11px]">
+          <LockKeyhole className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+          {data.editing.reason ?? "This relation is read-only."}
+        </p>
+      ) : null}
 
       {showFilters ? (
         <FilterPanel
@@ -457,6 +605,14 @@ export function DataBrowser({
                       </th>
                     );
                   })}
+                  {data?.editing.editable ? (
+                    <th
+                      scope="col"
+                      className="bg-secondary/95 sticky right-0 z-10 px-2 py-1.5 text-right align-bottom font-medium"
+                    >
+                      Actions
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody className={cn("divide-border divide-y", rowsQuery.isFetching && "opacity-60")}>
@@ -491,6 +647,61 @@ export function DataBrowser({
                           />
                         </td>
                       ))}
+                      {data?.editing.editable ? (
+                        <td className="bg-card sticky right-0 z-[5] px-1 py-1 text-right">
+                          <div className="flex items-center justify-end gap-0.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-6"
+                              aria-label={`Inspect row ${rowNumber}`}
+                              title="Inspect record"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setInspected({ rowNumber, values: row.values });
+                              }}
+                            >
+                              <Maximize2 aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-6"
+                              aria-label={`Edit row ${rowNumber}`}
+                              title="Edit record"
+                              disabled={openingEditorRow !== null || !row.version}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void openEditor(row, rowNumber);
+                              }}
+                            >
+                              {openingEditorRow === rowNumber ? (
+                                <Loader2 className="animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Pencil aria-hidden="true" />
+                              )}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-destructive hover:text-destructive size-6"
+                              aria-label={`Delete row ${rowNumber}`}
+                              title="Delete record"
+                              disabled={openingEditorRow !== null || !row.version}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setInspected(null);
+                                setDeleting({ row, rowNumber });
+                              }}
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
@@ -505,6 +716,37 @@ export function DataBrowser({
             columns={columns}
             values={inspected.values}
             onClose={() => setInspected(null)}
+          />
+        ) : null}
+
+        {editor && data?.editing.editable ? (
+          <RecordEditor
+            key={editor.mode === "insert" ? "insert" : `edit-${editor.rowNumber}`}
+            connectionId={connectionId}
+            database={database}
+            schema={schema}
+            relation={relation}
+            mode={editor.mode}
+            columns={knownColumns.length > 0 ? knownColumns : data.columns}
+            editing={data.editing}
+            row={editor.mode === "edit" ? editor.row : null}
+            rowNumber={editor.mode === "edit" ? editor.rowNumber : null}
+            onClose={() => setEditor(null)}
+            onSaved={() => handleSaved(editor.mode)}
+          />
+        ) : null}
+
+        {deleting && data?.editing.editable ? (
+          <DeleteRecordDialog
+            connectionId={connectionId}
+            database={database}
+            schema={schema}
+            relation={relation}
+            row={deleting.row}
+            rowNumber={deleting.rowNumber}
+            primaryKeyColumns={data.editing.primaryKeyColumns}
+            onClose={() => setDeleting(null)}
+            onDeleted={handleDeleted}
           />
         ) : null}
       </div>
