@@ -4,9 +4,9 @@ RowScope is a local-first PostgreSQL database client inspired by MongoDB Compass
 developers who want to browse databases, inspect tables, filter records, and edit data visually
 without writing SQL for every operation.
 
-> **Current status: connection management milestone.** The monorepo, local development workflow,
-> design tokens, shared packages, a health-checked API, and a complete saved-connection manager are
-> in place. The data browser is the next milestone.
+> **Current status: database explorer milestone.** The monorepo, local development workflow, design
+> tokens, shared packages, a health-checked API, a complete saved-connection manager, and a read-only
+> PostgreSQL metadata explorer are in place. Browsing table records is the next milestone.
 
 ## Overview
 
@@ -22,7 +22,9 @@ monitoring, role management, and schema visualization are intentionally deferred
 
 Milestone 2 implements saved connection management end to end: a light-themed sidebar and dialogs,
 SQLite-backed metadata, OS keychain credentials, connection testing, and managed `pg.Pool`
-lifecycles. It does not browse databases, schemas, tables, or execute user SQL yet.
+lifecycles. Milestone 3 adds a read-only Database Explorer: databases, schemas, tables, views, and
+relation structure read from PostgreSQL catalogs through those managed pools. It does not read or
+edit table rows, and it does not execute user SQL.
 
 ## Technology stack
 
@@ -52,6 +54,7 @@ lifecycles. It does not browse databases, schemas, tables, or execute user SQL y
 │   │   │   ├── config           # Environment validation and app constants
 │   │   │   ├── modules
 │   │   │   │   ├── connections  # Metadata, credentials, testing, pool lifecycle
+│   │   │   │   ├── explorer     # Read-only catalog metadata and explorer endpoints
 │   │   │   │   └── health       # Health endpoint, unit + e2e tests
 │   │   │   ├── app.controller.ts
 │   │   │   ├── app.module.ts
@@ -212,14 +215,13 @@ credentials will be accepted only by the backend and will never be exposed in AP
 
 The module boundaries are:
 
-| Module          | Responsibility                                                 | Status      |
-| --------------- | -------------------------------------------------------------- | ----------- |
-| `connections`   | Saved connection metadata, testing, lifecycle, pool registry   | Implemented |
-| `databases`     | List databases visible to a connection                         | Planned     |
-| `schemas`       | List schemas and objects                                       | Planned     |
-| `tables`        | Table structure, rows, filters, sorting, pagination, mutations | Planned     |
-| `queries`       | Privileged arbitrary SQL execution with safeguards             | Planned     |
-| `introspection` | Catalog queries shared by databases, schemas, and tables       | Planned     |
+| Module          | Responsibility                                               | Status      |
+| --------------- | ------------------------------------------------------------ | ----------- |
+| `connections`   | Saved connection metadata, testing, lifecycle, pool registry | Implemented |
+| `explorer`      | Database, schema, relation, and structure metadata           | Implemented |
+| `tables`        | Rows, filters, sorting, pagination, mutations                | Planned     |
+| `queries`       | Privileged arbitrary SQL execution with safeguards           | Planned     |
+| `introspection` | Catalog queries shared by databases, schemas, and tables     | Planned     |
 
 ### Shared packages
 
@@ -329,6 +331,70 @@ Common responses: `400` validation or unsupported configuration, `404` unknown c
 duplicate name or missing stored password, `502` PostgreSQL/network failure during connect, and
 `503` credential store unavailable.
 
+### Database explorer
+
+The explorer is read-only. It reads PostgreSQL catalogs; it never selects table rows or accepts
+user SQL.
+
+| Method | Path                                                                                 | Purpose                                      |
+| ------ | ------------------------------------------------------------------------------------ | -------------------------------------------- |
+| `GET`  | `/connections/:id/databases`                                                         | List visible databases and their metadata    |
+| `GET`  | `/connections/:id/databases/:database/schemas`                                       | List schemas for a target database           |
+| `GET`  | `/connections/:id/databases/:database/schemas/:schema/relations`                     | List tables, views, and foreign tables       |
+| `GET`  | `/connections/:id/databases/:database/schemas/:schema/relations/:relation/structure` | Read columns, keys, indexes, and constraints |
+
+Both list endpoints accept a filter flag: `includeTemplates=true` for databases and
+`includeSystem=true` for schemas. Defaults hide template databases and system schemas, and the
+browser exposes both as checkboxes.
+
+#### Saved connection vs. database target
+
+A saved connection still points at exactly one configured database, and its connection id keeps
+that meaning. Selecting another database in the explorer does not rewrite the saved record.
+Instead, the pool manager opens a **database-specific pool** for `(connectionId, database)` using
+the same stored host, user, and keyring password. These target pools are:
+
+- verified with `SELECT 1` before use;
+- reused for the same connection and database;
+- bounded to the four least recently used targets per connection, then evicted and closed;
+- closed on disconnect, reconnect, edit, delete, and shutdown;
+- never exposed to the browser, and their credentials never leave the API.
+
+The saved database always reuses the primary pool, so no duplicate pool is opened for it.
+
+#### Catalog queries
+
+| Object       | Source                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| Databases    | `pg_database`, `pg_get_userbyid`, `pg_encoding_to_char`, `pg_database_size`, `has_database_privilege`      |
+| Schemas      | `pg_namespace`, `has_schema_privilege`                                                                     |
+| Relations    | `pg_class` (+ `pg_namespace`), `pg_total_relation_size`; row estimates from `pg_class.reltuples`           |
+| Columns      | `pg_attribute`, `pg_type`, `pg_attrdef`, `format_type`; identity and generated flags from `pg_attribute`   |
+| Primary keys | `pg_constraint` (`contype = 'p'`) with ordered `conkey`                                                    |
+| Foreign keys | `pg_constraint` (`contype = 'f'`) with ordered `conkey`/`confkey`, actions, match type, deferrability      |
+| Indexes      | `pg_index`, `pg_class`, `pg_am`, `pg_get_indexdef`, `pg_get_expr`; expression keys are kept as expressions |
+| Constraints  | `pg_constraint` with `pg_get_constraintdef`                                                                |
+
+Row counts are planner estimates, never `COUNT(*)`, and the UI labels them as estimates.
+
+#### Safety and errors
+
+- Every value is a bound parameter. User-supplied names are never interpolated into SQL, and no
+  dynamic identifier SQL is built. OIDs are resolved from parameters, then used as parameters.
+- Each path segment is validated by a shared Zod schema. NUL characters and oversized names are
+  rejected.
+- Unknown connections return `404`, inactive ones `409`, missing databases/schemas/relations `404`,
+  inaccessible metadata `403`, and lost PostgreSQL connections `503`. Driver messages are replaced
+  with fixed messages so hosts, users, SQL, and credentials never reach the browser.
+
+#### Frontend behavior
+
+The sidebar becomes the navigation tree: connection → databases → schemas → tables/views/relations.
+Databases load after connecting, schemas on expand, relations on schema expand, and structure only
+when a relation is selected. Query keys include connection, database, schema, and relation, so data
+from one target is never shown under another. Disconnect, edit, and delete remove the explorer cache
+entry; manual refresh invalidates the connection's metadata queries.
+
 #### Troubleshooting
 
 - **"Connection refused"**: PostgreSQL is not running, is listening only on a Unix socket, or the
@@ -432,9 +498,18 @@ Coverage includes:
 - Temporary-pool testing that always closes the pool.
 - Pool manager lifecycle: verification before `connected`, serialized concurrent connects, reuse,
   failure cleanup, idle errors, disconnect, and shutdown.
+- Database discovery, schema discovery, relation discovery, and relation structure assembly.
+- Composite primary and foreign key ordering, expression indexes, constraints, and custom types.
+- Missing databases, schemas, relations, inactive connections, permission errors, and invalid
+  identifiers.
+- SQL injection resistance: injected identifiers stay in parameters and never appear in SQL text.
+- Database target pools: per-database reuse, LRU eviction, failure isolation, disconnect, and
+  shutdown cleanup.
 - Service-level create/update/delete/test/connect/disconnect/status behavior, password preservation,
   and credential cleanup. The API e2e suite exercises the HTTP contract and sanitized error shapes
-  (88 API tests across 10 files).
+  (118 API tests across 12 files).
+- Web explorer navigation, lazy expansion, selection, loading/empty/error states, structure tabs,
+  and per-connection cache scoping with mocked API calls (18 web tests).
 
 Manual verification also covered the full UI flow: empty state, field and URI creation, test failure
 messages, save, list/detail rendering, connect failure, edit with a blank password preserving the
@@ -444,7 +519,8 @@ keyring credential, and delete removing both metadata and the keyring entry.
 
 1. ~~**Connection foundation:** SQLite metadata store, secure credential storage, `pg` pool manager,
    connection CRUD/test endpoints, connection sidebar.~~ **Implemented in milestone 2.**
-2. **Exploration:** database/schema browser, table list, table structure view.
+2. ~~**Exploration:** database/schema browser, table list, table structure view.~~ **Implemented in
+   milestone 3.**
 3. **Data workspace:** interactive grid with filtering, sorting, pagination, inline editing, and
    insert/delete flows with confirmation.
 4. **SQL editor:** CodeMirror 6 editor with parameter-safe execution safeguards.
