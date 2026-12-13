@@ -56,29 +56,28 @@ export function ConnectionWorkspace() {
 
   const connectMutation = useMutation({
     mutationFn: connectConnection,
-    onSuccess: (_result, id) => {
-      dropExplorerCache(id);
+    onSettled: async () => {
+      await invalidateConnections();
     },
-    onSettled: invalidateConnections,
   });
 
   const disconnectMutation = useMutation({
     mutationFn: disconnectConnection,
-    onSuccess: (_result, id) => {
+    onSettled: async (_result, _error, id) => {
+      // Refresh the status first so the mounted tree stops querying before the
+      // cache is dropped. Otherwise an active observer would refetch a closed pool.
+      await invalidateConnections();
       dropExplorerCache(id);
 
       if (selectedId === id) {
         resetExplorerState();
       }
     },
-    onSettled: invalidateConnections,
   });
 
   const deleteMutation = useMutation({
     mutationFn: deleteConnection,
     onSuccess: (_result, id) => {
-      dropExplorerCache(id);
-
       if (selectedId === id) {
         setSelectedId(null);
         resetExplorerState();
@@ -86,7 +85,10 @@ export function ConnectionWorkspace() {
 
       setDeleteTarget(null);
     },
-    onSettled: invalidateConnections,
+    onSettled: async (_result, _error, id) => {
+      await invalidateConnections();
+      dropExplorerCache(id);
+    },
   });
 
   const resetActionState = () => {
