@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fetchRows } from "@/lib/data-api";
 import {
   fetchDatabases,
   fetchRelations,
@@ -28,10 +29,15 @@ vi.mock("@/lib/explorer-api", () => ({
   fetchRelationStructure: vi.fn(),
 }));
 
+vi.mock("@/lib/data-api", () => ({
+  fetchRows: vi.fn(),
+}));
+
 const databases = vi.mocked(fetchDatabases);
 const schemas = vi.mocked(fetchSchemas);
 const relations = vi.mocked(fetchRelations);
 const structure = vi.mocked(fetchRelationStructure);
+const rows = vi.mocked(fetchRows);
 
 const connection: ConnectionSummary = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -344,6 +350,20 @@ describe("ExplorerPanel", () => {
     schemas.mockResolvedValue([publicSchema]);
     relations.mockResolvedValue([orders]);
     structure.mockResolvedValue(relationStructure);
+    rows.mockResolvedValue({
+      schema: "public",
+      relation: "orders",
+      kind: "table",
+      columns: [],
+      rows: [],
+      offset: 0,
+      limit: 50,
+      hasMore: false,
+      total: null,
+      ordering: { mode: "primary_key", stable: true, tieBreakerColumns: ["id"] },
+      sort: [],
+      searchColumns: [],
+    });
   });
 
   it("shows the connection prompt when disconnected", () => {
@@ -409,7 +429,7 @@ describe("ExplorerPanel", () => {
     });
   });
 
-  it("shows relation structure for a selected relation", async () => {
+  it("opens the data tab first and loads structure only on demand", async () => {
     renderWithClient(
       <ExplorerPanel
         connection={connection}
@@ -419,6 +439,19 @@ describe("ExplorerPanel", () => {
         onSelect={() => undefined}
       />,
     );
+
+    expect(await screen.findByText("This relation has no records.")).toBeTruthy();
+    expect(rows).toHaveBeenCalledWith(
+      connection.id,
+      "app",
+      "public",
+      "orders",
+      expect.objectContaining({ offset: 0, limit: 50 }),
+      expect.anything(),
+    );
+    expect(structure).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Structure" }));
 
     expect(await screen.findByText("public.orders")).toBeTruthy();
     expect(structure).toHaveBeenCalledWith(
