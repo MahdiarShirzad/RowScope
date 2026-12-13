@@ -18,7 +18,11 @@ export function ApiStatus() {
   return (
     <div className="flex items-center gap-1.5" role="status" aria-live="polite">
       <span className="text-muted-foreground hidden text-xs sm:inline">
-        {state === "checking" ? "Checking API" : state === "offline" ? "API offline" : "API healthy"}
+        {state === "checking"
+          ? "Checking API"
+          : state === "offline"
+            ? "API offline"
+            : "API healthy"}
       </span>
       <span
         aria-hidden="true"
