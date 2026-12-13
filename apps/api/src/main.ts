@@ -1,17 +1,21 @@
 import "reflect-metadata";
 
+import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 
 import { AppModule } from "./app.module.js";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
 
   app.setGlobalPrefix("api");
   app.enableShutdownHooks();
 
-  const port = Number(process.env.PORT ?? 4000);
-  await app.listen(port, "127.0.0.1");
+  const host = config.getOrThrow<string>("HOST");
+  const port = config.getOrThrow<number>("PORT");
+
+  await app.listen(port, host);
 }
 
 await bootstrap();
