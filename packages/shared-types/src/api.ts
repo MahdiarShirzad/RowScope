@@ -18,6 +18,32 @@ export function connectionPath(id: string, action?: ConnectionAction): string {
   return action ? `${path}/${action}` : path;
 }
 
+/** Path helpers for the Database Explorer. Every segment is encoded exactly once. */
+export function connectionDatabasesPath(connectionId: string): string {
+  return `${connectionPath(connectionId)}/databases`;
+}
+
+export function databaseSchemasPath(connectionId: string, database: string): string {
+  return `${connectionDatabasesPath(connectionId)}/${encodeURIComponent(database)}/schemas`;
+}
+
+export function schemaRelationsPath(
+  connectionId: string,
+  database: string,
+  schema: string,
+): string {
+  return `${databaseSchemasPath(connectionId, database)}/${encodeURIComponent(schema)}/relations`;
+}
+
+export function relationStructurePath(
+  connectionId: string,
+  database: string,
+  schema: string,
+  relation: string,
+): string {
+  return `${schemaRelationsPath(connectionId, database, schema)}/${encodeURIComponent(relation)}/structure`;
+}
+
 export interface HealthResponse {
   status: "ok";
   service: string;
