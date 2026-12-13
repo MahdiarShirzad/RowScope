@@ -173,6 +173,19 @@ export function CellValue({
     return <span className="font-mono text-[12px]">{value ? "true" : "false"}</span>;
   }
 
+  if (typeof value === "object") {
+    return (
+      <button
+        type="button"
+        onClick={onInspect}
+        className="text-muted-foreground hover:text-foreground block max-w-[340px] truncate text-left font-mono text-[11px]"
+        title="Inspect structured value"
+      >
+        {JSON.stringify(value)}
+      </button>
+    );
+  }
+
   if (typeof value === "number" || category === "bigint" || category === "numeric") {
     return (
       <span
