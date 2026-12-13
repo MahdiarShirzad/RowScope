@@ -6,16 +6,11 @@ import { cn } from "@rowscope/ui/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Loader2, MousePointerClick, RefreshCw, TriangleAlert } from "lucide-react";
 
-import {
-  fetchDatabases,
-  fetchRelations,
-  fetchRelationStructure,
-  fetchSchemas,
-} from "@/lib/explorer-api";
+import { fetchDatabases, fetchRelations, fetchSchemas } from "@/lib/explorer-api";
 import { breadcrumbs, explorerKeys, type ExplorerSelection } from "@/lib/explorer";
 
 import { DatabaseOverview, SchemaOverview } from "./overviews";
-import { RelationStructureView } from "./relation-structure";
+import { RelationWorkspace } from "./relation-workspace";
 
 function ErrorCard({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -82,29 +77,8 @@ export function ExplorerPanel({
     enabled: connected && databaseName !== null && schemaName !== null && relationName === null,
   });
 
-  const structureQuery = useQuery({
-    queryKey: explorerKeys.structure(
-      connection.id,
-      databaseName ?? "",
-      schemaName ?? "",
-      relationName ?? "",
-    ),
-    queryFn: ({ signal }) =>
-      fetchRelationStructure(
-        connection.id,
-        databaseName ?? "",
-        schemaName ?? "",
-        relationName ?? "",
-        signal,
-      ),
-    enabled: connected && databaseName !== null && schemaName !== null && relationName !== null,
-  });
-
   const refreshing =
-    databasesQuery.isFetching ||
-    schemasQuery.isFetching ||
-    relationsQuery.isFetching ||
-    structureQuery.isFetching;
+    databasesQuery.isFetching || schemasQuery.isFetching || relationsQuery.isFetching;
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: explorerKeys.all(connection.id) });
@@ -174,8 +148,20 @@ export function ExplorerPanel({
         </Button>
       </div>
 
-      <section className="flex-1 overflow-y-auto p-4 sm:p-6">
-        <div className="mx-auto w-full max-w-5xl">
+      <section
+        className={cn(
+          "p-4 sm:p-6",
+          relationName !== null
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+            : "flex-1 overflow-y-auto",
+        )}
+      >
+        <div
+          className={cn(
+            "mx-auto w-full",
+            relationName !== null ? "flex min-h-0 max-w-7xl flex-1 flex-col" : "max-w-5xl",
+          )}
+        >
           {!connected ? (
             <div className="my-16 max-w-sm text-center md:mx-auto">
               <div className="border-border bg-card mx-auto flex size-10 items-center justify-center rounded-md border">
@@ -200,23 +186,15 @@ export function ExplorerPanel({
               </p>
             </div>
           ) : relationName !== null ? (
-            structureQuery.isPending ? (
-              <Pending label="Loading relation structure…" />
-            ) : structureQuery.error ? (
-              <ErrorCard
-                message={structureQuery.error.message}
-                onRetry={() => void structureQuery.refetch()}
-              />
-            ) : structureQuery.data ? (
-              <RelationStructureView
-                structure={structureQuery.data}
-                onOpenRelation={(schema, relation) =>
-                  onSelect({ database: databaseName, schema, relation })
-                }
-                onRefresh={() => void structureQuery.refetch()}
-                refreshing={structureQuery.isFetching}
-              />
-            ) : null
+            <RelationWorkspace
+              connectionId={connection.id}
+              database={databaseName ?? ""}
+              schema={schemaName ?? ""}
+              relation={relationName ?? ""}
+              onOpenRelation={(schema, relation) =>
+                onSelect({ database: databaseName, schema, relation })
+              }
+            />
           ) : schemaName !== null ? (
             relationsQuery.isPending ? (
               <Pending label="Loading relations…" />
