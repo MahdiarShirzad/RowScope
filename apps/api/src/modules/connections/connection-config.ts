@@ -78,10 +78,16 @@ export function resolveConnectionUri(uri: string): ResolvedConnectionConfig {
 
   const sslMode = resolveUriSslMode(url);
 
+  // SSL behavior is derived above. Strip SSL parameters before handing the URI
+  // to the parser so it neither emits deprecation warnings nor opens files.
+  const parseTarget = new URL(url);
+  parseTarget.searchParams.delete("sslmode");
+  parseTarget.searchParams.delete("ssl");
+
   let parsed: ReturnType<typeof parsePostgresUri>;
 
   try {
-    parsed = parsePostgresUri(uri);
+    parsed = parsePostgresUri(parseTarget.toString());
   } catch {
     throw new ConnectionConfigError("The connection URI could not be parsed.");
   }
