@@ -4,10 +4,10 @@ RowScope is a local-first PostgreSQL database client inspired by MongoDB Compass
 developers who want to browse databases, inspect tables, filter records, and edit data visually
 without writing SQL for every operation.
 
-> **Current status: data editor milestone.** The monorepo, local development workflow, design
+> **Current status: SQL workspace milestone.** The monorepo, local development workflow, design
 > tokens, shared packages, a health-checked API, a complete saved-connection manager, a PostgreSQL
-> metadata explorer, a server-driven record browser, and safe single-record editing are in place.
-> The SQL editor is a future milestone.
+> metadata explorer, a server-driven record browser, safe single-record editing, and a SQL workspace
+> with execution, cancellation, results, history, and tabs are in place.
 
 ## Overview
 
@@ -29,7 +29,9 @@ read-only Data Browser: bounded server-side paging, sorting, structured filters,
 visibility, type-aware cells, and a row inspector. Milestone 5 adds the Data Editor: type-aware
 insert and edit forms, explicit NULL and default handling, optimistic concurrency with `xmin`,
 confirmed single-record deletion, and read-only states for relations without a safe row identity.
-Arbitrary SQL is not implemented.
+Milestone 6 adds the SQL Workspace: a CodeMirror 6 editor, selected or whole-script execution,
+cancellation, timeouts, bounded multi-result grids, CSV export, persistent searchable history, and
+multiple query tabs.
 
 ## Technology stack
 
@@ -38,7 +40,7 @@ Arbitrary SQL is not implemented.
 | Frontend        | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4  |
 | UI              | shadcn/ui-style primitives, Lucide icons, shared UI package    |
 | Client data     | TanStack Query; custom typed data grid with no grid dependency |
-| SQL editing     | CodeMirror 6 (planned for the SQL tab)                         |
+| SQL editing     | CodeMirror 6 with PostgreSQL highlighting and completion       |
 | Schema diagrams | React Flow (planned)                                           |
 | Backend         | NestJS 12, TypeScript, REST                                    |
 | PostgreSQL      | `pg` / node-postgres (one managed pool per active connection)  |
@@ -61,6 +63,7 @@ Arbitrary SQL is not implemented.
 │   │   │   │   ├── connections  # Metadata, credentials, testing, pool lifecycle
 │   │   │   │   ├── explorer     # Read-only catalog metadata and explorer endpoints
 │   │   │   │   ├── data         # Relation rows, filters, search, and single-record mutations
+│   │   │   │   ├── queries      # SQL execution, cancellation, and persistent query history
 │   │   │   │   └── health       # Health endpoint, unit + e2e tests
 │   │   │   ├── app.controller.ts
 │   │   │   ├── app.module.ts
@@ -166,13 +169,15 @@ error instead of surfacing later at runtime.
 
 ### API (`apps/api/.env`)
 
-| Variable            | Default                                       | Purpose                                     |
-| ------------------- | --------------------------------------------- | ------------------------------------------- |
-| `NODE_ENV`          | `development`                                 | Runtime mode                                |
-| `HOST`              | `127.0.0.1`                                   | Bind address (localhost by default)         |
-| `PORT`              | `4000`                                        | API port                                    |
-| `CORS_ORIGINS`      | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins     |
-| `ROWSCOPE_DATA_DIR` | `.data`                                       | Directory for SQLite metadata and WAL files |
+| Variable                  | Default                                       | Purpose                                      |
+| ------------------------- | --------------------------------------------- | -------------------------------------------- |
+| `NODE_ENV`                | `development`                                 | Runtime mode                                 |
+| `HOST`                    | `127.0.0.1`                                   | Bind address (localhost by default)          |
+| `PORT`                    | `4000`                                        | API port                                     |
+| `CORS_ORIGINS`            | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins      |
+| `ROWSCOPE_DATA_DIR`       | `.data`                                       | Directory for SQLite metadata and WAL files  |
+| `ROWSCOPE_SQL_TIMEOUT_MS` | `30000`                                       | Per-execution PostgreSQL statement timeout   |
+| `ROWSCOPE_SQL_MAX_ROWS`   | `1000`                                        | Maximum returned rows across all result sets |
 
 `ROWSCOPE_DATA_DIR` resolves relative to the API's working directory. With the default commands the
 metadata database lives at `apps/api/.data/rowscope.sqlite`. The directory is created on first start
@@ -213,8 +218,8 @@ credentials will be accepted only by the backend and will never be exposed in AP
   global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`).
 - Every request body and connection id is validated again with the shared Zod schemas through
   `ZodValidationPipe`; the browser validation is only a UX convenience.
-- Modular boundaries live under `src/modules`. `health`, `connections`, `explorer`, and `data`
-  are implemented.
+- Modular boundaries live under `src/modules`. `health`, `connections`, `explorer`, `data`, and
+  `queries` are implemented.
 - A global exception filter normalizes errors into the shared `ApiErrorResponse` shape. Unexpected
   errors become a generic `500`, so driver details, URIs, and credentials cannot leak through a
   response.
@@ -227,7 +232,7 @@ The module boundaries are:
 | `connections`   | Saved connection metadata, testing, lifecycle, pool registry | Implemented |
 | `explorer`      | Database, schema, relation, and structure metadata           | Implemented |
 | `data`          | Rows, filters, sorting, search, single-record mutations      | Implemented |
-| `queries`       | Privileged arbitrary SQL execution with safeguards           | Planned     |
+| `queries`       | SQL execution, cancellation, and persistent query history    | Implemented |
 | `introspection` | Catalog queries shared by databases, schemas, and tables     | Planned     |
 
 ### Shared packages
@@ -572,6 +577,93 @@ discarding local changes.
   insert resets to the first page; a delete that empties the last page steps back one page.
   Inserted rows are never fabricated locally; the server response is authoritative.
 
+### SQL workspace
+
+The SQL Workspace is available from the **SQL** button in the Database Explorer header. It targets
+the selected database, or the saved connection's database when none is selected. The sidebar stays
+visible so tables can still be browsed while the workspace is open.
+
+#### Endpoints
+
+| Method   | Path                                                               | Purpose                        |
+| -------- | ------------------------------------------------------------------ | ------------------------------ |
+| `POST`   | `/connections/:id/databases/:database/queries`                     | Execute SQL for one database   |
+| `POST`   | `/connections/:id/databases/:database/queries/:executionId/cancel` | Cancel one active execution    |
+| `GET`    | `/connections/:id/query-history`                                   | List or search saved history   |
+| `DELETE` | `/connections/:id/query-history`                                   | Clear history for a connection |
+
+Execution accepts `{ "executionId": "uuid", "sql": "..." }`. The browser generates the UUID so a
+cancel request names one exact execution. The database path is validated with the same identifier
+rules as the explorer, and all SQL runs through the existing managed database pool. The browser never
+connects to PostgreSQL.
+
+#### Execution semantics
+
+- Every execution takes one client from the managed pool and releases it in `finally`.
+- Selected SQL runs when the editor has a non-empty selection; otherwise the whole editor runs.
+- A script is sent to PostgreSQL as one simple query, so multiple statements return multiple result
+  sets. RowScope does not add a transaction around user SQL.
+- Explicit `BEGIN`, `COMMIT`, and `ROLLBACK` keep normal PostgreSQL semantics. If a script leaves a
+  transaction open (including a failed transaction), RowScope rolls it back before releasing the
+  client and reports `transactionRolledBack: true`.
+- The configured `statement_timeout` is set on the session before the user SQL. It is not a
+  transaction wrapper and does not add SQL to the script.
+- There are no automatic retries and no hidden statements. A cancelled or failed execution does not
+  resubmit the SQL.
+- Cancellation uses PostgreSQL's cancel request over a separate short-lived connection. The original
+  client stays untouched, so the protocol is not corrupted. A cancel is best-effort: the query may
+  finish first, and the UI reports that case.
+- Ordinary PostgreSQL authorization decides what the connected user can read or write. RowScope has
+  no keyword allowlist or blacklist; destructive statements are allowed only because the user
+  explicitly wrote them for a database they are authorized to use.
+
+#### Results
+
+- The API returns every result set with command tag, columns, type names, type OIDs, rows, returned
+  rows, affected rows, and a truncation flag. Rows are arrays, so duplicate column names stay
+  unambiguous.
+- `bigint` and `numeric` remain exact strings. `NULL`, empty strings, booleans, arrays, and objects
+  stay distinct. Temporal values keep PostgreSQL's text instead of browser timezone conversion.
+- JSON and structured values open in a full-value inspector. Copy works for one cell or a whole row.
+- The grid has sticky headers and row numbers, horizontal scrolling, resizable columns, column
+  visibility, multiple result-set tabs, and an empty/affected-row state for statements without
+  columns.
+- CSV export includes every column, escapes quotes, commas, and newlines, keeps exact numeric text,
+  and writes NULL as an empty CSV field.
+- The row cap defaults to 1,000 and applies across all result sets. PostgreSQL still sends every row to
+  the API before the cap is applied; this is a response-size safeguard, not server-side cursor paging.
+
+#### History and tabs
+
+- History is stored in the existing SQLite metadata database (migration version 2, `query_history`).
+  Each entry keeps the connection id, saved connection-name snapshot, database, SQL, status, duration,
+  returned row count, safe error text, and timestamp. No host, username, password, credential id, or
+  connection URI is stored.
+- History is connection-scoped and can be filtered by database, searched literally, and cleared.
+  Selecting an entry loads its SQL into the active tab.
+- Tabs preserve SQL, selections, results, and errors independently. Tabs can be added, renamed by
+  double-click, closed, and switched. Closing a dirty tab or the workspace warns first; closing a
+  running tab requests cancellation.
+- `Ctrl+Enter` / `Cmd+Enter` runs the selection or the whole editor.
+
+#### Errors
+
+SQLSTATE is returned as `code` when PostgreSQL supplies it, and one-based `position` is returned for
+errors that report one. Known failures map to fixed messages for syntax, missing objects, type and
+constraint errors, permissions, serialization/deadlocks, timeouts, and connection loss. Raw driver
+text, SQL, values, hosts, users, and credentials never appear in responses or history.
+
+#### Current limitations
+
+- Row limits apply after PostgreSQL executes and returns rows; they do not stop the server from
+  producing a large result.
+- There is no query plan or `EXPLAIN` visualization, query builder, parameter input form, or
+  persistent SQL file. History is the only saved form.
+- Multi-statement scripts share one simple-query result; a syntax error can prevent later statements.
+- Cancellation is a request to PostgreSQL and can race with completion.
+- Query history is stored unencrypted in the local SQLite metadata file because it contains SQL text,
+  which may itself contain sensitive literals.
+
 ### Security baseline
 
 - Frontend and API bind to `127.0.0.1` by default.
@@ -580,10 +672,11 @@ discarding local changes.
 - Generated SQL must use parameterized values. Identifiers (database/schema/table/column names) must
   be quoted with a strict quoting helper — never string-interpolated from untrusted input.
 - Mutations can only target one record through validated primary key values and an expected `xmin`
-  version. There is no SQL endpoint, no client WHERE clause, no bulk operation, and no allowlisted
-  column outside the catalog-derived insert/update lists.
-- Arbitrary SQL execution is privileged and will require explicit safeguards, including confirmation
-  for destructive statements and restricted response handling.
+  version. There is no client WHERE clause, no bulk operation, and no allowlisted column outside the
+  catalog-derived insert/update lists.
+- Arbitrary SQL execution is privileged and deliberately unrestricted by keywords. The connected
+  PostgreSQL user's permissions are the boundary. SQL is sent only from the explicit editor action,
+  never from URLs, filters, search, or record forms.
 - Passwords live only in the OS credential store. They are never written to SQLite, browser storage,
   URLs, logs, or API responses, and raw URIs are never persisted.
 - Driver and network errors are mapped to fixed, actionable messages. Unexpected errors return a
@@ -633,7 +726,7 @@ destructive/error states.
 - **Light-only design tokens.** The product uses a fixed professional palette; dark mode is not a
   current requirement.
 - **No speculative infrastructure.** Redis, Docker, authentication, cloud services, bulk editing,
-  and the SQL editor are deliberately absent until their milestones.
+  query builders, and monitoring are deliberately absent until their milestones.
 
 ## Testing and verification
 
@@ -680,17 +773,29 @@ Coverage includes:
   permission mapping, SQL injection attempts, transaction rollback, and client release.
 - Web record editor: actions and read-only states, type-aware inputs, explicit NULL, defaulted
   columns, validation, unsaved-change warnings, delete confirmation, saving state, conflicts, and
-  cache invalidation with mocked mutation calls (42 web tests).
-- Opt-in integration suites in `apps/api/src/modules/data/*.integration*.spec.ts` run the mutation
-  service and HTTP endpoints against a real database when `ROWSCOPE_TEST_DATABASE_URL` is set. They
-  cover defaults, generated columns, unique/foreign-key/check/not-null errors, composite keys,
-  bigint/numeric precision, arrays, JSON, concurrency, and read-only relations. The default suite is
-  183 API tests across 16 files (plus 10 opt-in tests), 42 web tests across 4 files, and 39 validator
-  tests; all default tests mock PostgreSQL.
+  cache invalidation with mocked mutation calls.
+- SQL execution service: row normalization and duplicate names, caps and truncation, multiple result
+  sets, safe SQLSTATE mapping, cancellation, timeout, transaction rollback, duplicate execution ids,
+  and history recording. HTTP e2e covers execution, cancellation, history search/clear, validation,
+  and sanitized errors.
+- SQL Workspace UI: whole-editor and selected execution, result rendering, tabs and rename, dirty-tab
+  and workspace warnings, cancel state, history load/clear, SQLSTATE and position display, copy, and
+  column visibility with mocked API calls. CSV and cell-format helpers have separate unit tests.
+- Opt-in integration suites in `apps/api/src/modules/data/*.integration*.spec.ts` and
+  `apps/api/src/modules/queries/*.integration.spec.ts` run services and HTTP endpoints against a real
+  database when `ROWSCOPE_TEST_DATABASE_URL` is set. They cover defaults, generated columns,
+  unique/foreign-key/check/not-null errors, composite keys, bigint/numeric precision, arrays, JSON,
+  concurrency, read-only relations, exact SQL results, multi-statement commits, open-transaction
+  rollback, real cancellation, and statement timeout. The default suite is 209 API tests across 20
+  files (plus 17 opt-in tests), 55 web tests across 6 files, and 39 validator tests; all default tests
+  mock PostgreSQL.
 
 Manual verification also covered the full UI flow: empty state, field and URI creation, test failure
 messages, save, list/detail rendering, connect failure, edit with a blank password preserving the
-keyring credential, and delete removing both metadata and the keyring entry.
+keyring credential, and delete removing both metadata and the keyring entry. The SQL Workspace was
+checked against a temporary PostgreSQL 18 cluster in the browser: opening from the explorer, a typed
+query with bigint, numeric, JSON, timestamptz, and NULL values, the results grid, history loading, and
+the warning before closing the workspace. The temporary connection was deleted afterwards.
 
 ## Roadmap
 
@@ -702,6 +807,7 @@ keyring credential, and delete removing both metadata and the keyring entry.
    inspector.~~ **Implemented in milestone 4.**
 4. ~~**Data editing:** focused record editor plus insert and confirmed single-record delete.~~ **Implemented
    in milestone 5.**
-5. **SQL editor:** CodeMirror 6 editor with parameter-safe execution safeguards.
+5. ~~**SQL workspace:** CodeMirror 6 editor, execution and cancellation, result grids, CSV export,
+   persistent history, and tabs.~~ **Implemented in milestone 6.**
 6. **Advanced:** query performance analysis, EXPLAIN visualization, monitoring, roles, and schema
    visualization.
