@@ -166,6 +166,9 @@ importers:
 
   .:
     devDependencies:
+      prettier:
+        specifier: ^3.10.2
+        version: 3.10.2
       turbo:
         specifier: ^2.11.14
         version: 2.11.14
@@ -205,6 +208,11 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  prettier@3.10.2:
+    resolution: {integrity: sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==}
+    engines: {node: '>=14'}
+    hasBin: true
+
   turbo@2.11.14:
     resolution: {integrity: sha512-Gbr1JioMrSQDTDOsDiyTslb5SHtmsoG51U9N10umeX/in6wvQL0Ph978WyMR1e4nc6L9j/xPFLdq/wMJRuEHbw==}
     hasBin: true
@@ -233,6 +241,8 @@ snapshots:
 
   '@turbo/windows-arm64@2.11.14':
     optional: true
+
+  prettier@3.10.2: {}
 
   turbo@2.11.14:
     optionalDependencies:
