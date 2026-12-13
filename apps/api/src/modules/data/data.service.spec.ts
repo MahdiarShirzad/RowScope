@@ -535,6 +535,30 @@ describe("DataService", () => {
 
     expect(exact.total).toEqual({ mode: "exact", value: 120 });
     expect(countQuery?.sql).toContain('FROM "sales"."orders"');
+    expect(countQuery?.params).toEqual([]);
+  });
+
+  it("counts with predicate values only, never paging parameters", async () => {
+    pool = new FakePool(() => [rowSample]);
+    const { service } = createService(pool);
+
+    await service.rows(
+      connectionId,
+      "app",
+      "sales",
+      "orders",
+      query({
+        count: "exact",
+        limit: 25,
+        offset: 50,
+        filters: JSON.stringify([{ column: "note", operator: "eq", value: "x" }]),
+      }),
+    );
+
+    const countQuery = pool.queries.find((entry) => entry.sql.startsWith("SELECT count(*)"));
+
+    expect(countQuery?.sql).toContain('WHERE ("note" = $1)');
+    expect(countQuery?.params).toEqual(["x"]);
   });
 
   it("does not fail browsing when an exact count times out", async () => {

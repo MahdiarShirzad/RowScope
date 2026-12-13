@@ -107,6 +107,9 @@ export class DataService {
 
     const params = new SqlParameters();
     const whereSql = buildWhereClause(filters, search, query.filterMatch, params);
+    // Row paging appends LIMIT/OFFSET placeholders to the same parameter list.
+    // Capture predicate values first so the separate count never sees them.
+    const whereValues = [...params.values];
     const order = buildOrderBy(sort, primaryKey?.columns ?? [], relation.kind);
 
     const statement = buildRowsStatement({
@@ -141,7 +144,7 @@ export class DataService {
       schema,
       relationName,
       whereSql,
-      params.values,
+      whereValues,
     );
 
     return {
