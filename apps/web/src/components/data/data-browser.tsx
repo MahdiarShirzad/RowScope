@@ -34,7 +34,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { fetchRows, type RowsRequest } from "@/lib/data-api";
 import { dataKeys, toggleSort, useDebouncedValue } from "@/lib/data";
@@ -109,17 +109,22 @@ export function DataBrowser({
   const [deleting, setDeleting] = useState<{ row: DataRow; rowNumber: number } | null>(null);
   const [openingEditorRow, setOpeningEditorRow] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const scope = `${connectionId}\u0000${database}\u0000${schema}\u0000${relation}`;
+  const [activeScope, setActiveScope] = useState(scope);
 
   const search = useDebouncedValue(searchInput.trim(), SEARCH_DEBOUNCE_MS);
 
-  useEffect(() => {
+  // A different relation must not keep a panel or a mutation target from the
+  // previous one. Adjusting state during render avoids a stale first frame.
+  if (activeScope !== scope) {
+    setActiveScope(scope);
     setInspected(null);
     setEditor(null);
     setDeleting(null);
     setOpeningEditorRow(null);
     setNotice(null);
     setOffset(0);
-  }, [connectionId, database, schema, relation]);
+  }
 
   const request: RowsRequest = {
     offset,
