@@ -156,6 +156,12 @@ export class ConnectionPoolManager implements OnModuleDestroy {
     return this.#databasePools.get(connectionId)?.get(database)?.pool;
   }
 
+  getActivePrimaryPool(connectionId: string): Pool | undefined {
+    const connection = this.#connections.get(connectionId);
+
+    return connection?.status === "connected" ? connection.pool : undefined;
+  }
+
   /**
    * Return a verified pool that is bound to the requested database. The primary
    * pool is reused for the saved connection's own database; every other target
