@@ -1,6 +1,7 @@
 import type { ConnectionSslMode } from "@rowscope/shared-types";
+import { Inject, Injectable, type OnModuleDestroy } from "@nestjs/common";
 
-import type { MetadataDatabase } from "./metadata-database.js";
+import { MetadataDatabase } from "./metadata-database.js";
 
 /**
  * Non-sensitive connection metadata as persisted locally. Passwords are stored
@@ -70,8 +71,9 @@ export function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
-export class ConnectionRepository {
-  constructor(private readonly database: MetadataDatabase) {}
+@Injectable()
+export class ConnectionRepository implements OnModuleDestroy {
+  constructor(@Inject(MetadataDatabase) private readonly database: MetadataDatabase) {}
 
   list(): ConnectionRecord[] {
     const rows = this.database.connection
@@ -154,5 +156,9 @@ export class ConnectionRepository {
     const result = this.database.connection.prepare("DELETE FROM connections WHERE id = ?").run(id);
 
     return result.changes > 0;
+  }
+
+  onModuleDestroy(): void {
+    this.database.close();
   }
 }
