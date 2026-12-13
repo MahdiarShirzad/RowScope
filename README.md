@@ -632,8 +632,8 @@ destructive/error states.
 - **ESM + NodeNext in the API.** This matches the current NestJS scaffold and keeps imports explicit.
 - **Light-only design tokens.** The product uses a fixed professional palette; dark mode is not a
   current requirement.
-- **No speculative infrastructure.** Redis, Docker, authentication, cloud services, and data-browsing
-  modules are deliberately absent until their milestones.
+- **No speculative infrastructure.** Redis, Docker, authentication, cloud services, bulk editing,
+  and the SQL editor are deliberately absent until their milestones.
 
 ## Testing and verification
 
@@ -684,7 +684,9 @@ Coverage includes:
 - Opt-in integration suites in `apps/api/src/modules/data/*.integration*.spec.ts` run the mutation
   service and HTTP endpoints against a real database when `ROWSCOPE_TEST_DATABASE_URL` is set. They
   cover defaults, generated columns, unique/foreign-key/check/not-null errors, composite keys,
-  bigint/numeric precision, arrays, JSON, concurrency, and read-only relations.
+  bigint/numeric precision, arrays, JSON, concurrency, and read-only relations. The default suite is
+  183 API tests across 16 files (plus 10 opt-in tests), 42 web tests across 4 files, and 39 validator
+  tests; all default tests mock PostgreSQL.
 
 Manual verification also covered the full UI flow: empty state, field and URI creation, test failure
 messages, save, list/detail rendering, connect failure, edit with a blank password preserving the
