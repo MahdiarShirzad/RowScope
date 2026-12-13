@@ -34,8 +34,7 @@ export function ConnectionWorkspace() {
   const connections = connectionsQuery.data ?? [];
   const selected = connections.find((connection) => connection.id === selectedId) ?? null;
 
-  const invalidateConnections = () =>
-    queryClient.invalidateQueries({ queryKey: ["connections"] });
+  const invalidateConnections = () => queryClient.invalidateQueries({ queryKey: ["connections"] });
 
   const connectMutation = useMutation({
     mutationFn: connectConnection,
@@ -148,7 +147,11 @@ export function ConnectionWorkspace() {
                 Save local, remote, or cloud PostgreSQL connections. Test them before saving, then
                 connect with a verified pool.
               </p>
-              <Button type="button" className="mt-4" onClick={() => setFormState({ mode: "create" })}>
+              <Button
+                type="button"
+                className="mt-4"
+                onClick={() => setFormState({ mode: "create" })}
+              >
                 <Plus aria-hidden="true" />
                 Add connection
               </Button>

@@ -8,7 +8,9 @@ function errorWithCode(code: string, message = "driver failure"): Error {
 
 describe("describeConnectionFailure", () => {
   it("maps network error codes to actionable messages", () => {
-    expect(describeConnectionFailure(errorWithCode("ECONNREFUSED"))).toContain("Connection refused");
+    expect(describeConnectionFailure(errorWithCode("ECONNREFUSED"))).toContain(
+      "Connection refused",
+    );
     expect(describeConnectionFailure(errorWithCode("ENOTFOUND"))).toContain("Host not found");
     expect(describeConnectionFailure(errorWithCode("ETIMEDOUT"))).toContain("timed out");
     expect(describeConnectionFailure(errorWithCode("ECONNRESET"))).toContain("reset");
@@ -26,7 +28,9 @@ describe("describeConnectionFailure", () => {
     expect(describeConnectionFailure(errorWithCode("DEPTH_ZERO_SELF_SIGNED_CERT"))).toContain(
       "SSL certificate verification failed",
     );
-    expect(describeConnectionFailure(errorWithCode("ERR_TLS_CERT_ALTNAME_INVALID"))).toContain("SSL");
+    expect(describeConnectionFailure(errorWithCode("ERR_TLS_CERT_ALTNAME_INVALID"))).toContain(
+      "SSL",
+    );
   });
 
   it("detects timeout messages without an error code", () => {
@@ -34,9 +38,9 @@ describe("describeConnectionFailure", () => {
   });
 
   it("explains when the server does not support SSL", () => {
-    expect(describeConnectionFailure(new Error("The server does not support SSL connections"))).toContain(
-      'SSL mode to "disable"',
-    );
+    expect(
+      describeConnectionFailure(new Error("The server does not support SSL connections")),
+    ).toContain('SSL mode to "disable"');
   });
 
   it("falls back to a generic message without leaking input", () => {

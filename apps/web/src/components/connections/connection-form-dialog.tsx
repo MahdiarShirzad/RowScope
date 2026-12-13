@@ -129,8 +129,7 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
   const handleTest = () => {
     resetTransientState();
 
-    const payload =
-      method === "uri" ? { method: "uri" as const, uri } : buildFieldsPayload(false);
+    const payload = method === "uri" ? { method: "uri" as const, uri } : buildFieldsPayload(false);
     const parsed = testConnectionSchema.safeParse(payload);
 
     if (!parsed.success) {
@@ -148,7 +147,8 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
     event.preventDefault();
     resetTransientState();
 
-    const payload = method === "uri" ? { name, method: "uri" as const, uri } : buildFieldsPayload(true);
+    const payload =
+      method === "uri" ? { name, method: "uri" as const, uri } : buildFieldsPayload(true);
     const parsed = (editing ? updateConnectionSchema : createConnectionSchema).safeParse(payload);
 
     if (!parsed.success) {
@@ -163,8 +163,7 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
   };
 
   const busy = saveMutation.isPending || testMutation.isPending;
-  const serverError =
-    saveMutation.error ?? (testMutation.error as ApiRequestError | null) ?? null;
+  const serverError = saveMutation.error ?? (testMutation.error as ApiRequestError | null) ?? null;
 
   return (
     <Modal
@@ -192,7 +191,11 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
           <FieldError message={errors.name} />
         </div>
 
-        <div className="flex gap-1 rounded-md border p-0.5" role="group" aria-label="Configuration method">
+        <div
+          className="flex gap-1 rounded-md border p-0.5"
+          role="group"
+          aria-label="Configuration method"
+        >
           {(["fields", "uri"] as const).map((option) => (
             <button
               key={option}
@@ -412,7 +415,9 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
 
         <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
           <Button type="button" variant="secondary" onClick={handleTest} disabled={busy}>
-            {testMutation.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+            {testMutation.isPending ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : null}
             {testMutation.isPending ? "Testing…" : "Test connection"}
           </Button>
 
@@ -421,7 +426,9 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {saveMutation.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+              {saveMutation.isPending ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : null}
               {saveMutation.isPending ? "Saving…" : editing ? "Save changes" : "Save connection"}
             </Button>
           </div>

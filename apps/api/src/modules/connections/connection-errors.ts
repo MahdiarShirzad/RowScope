@@ -11,7 +11,8 @@ const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   EAI_AGAIN: "Host not found. Check the hostname, DNS, and network access.",
   ETIMEDOUT: "Connection timed out. Check the host, port, firewall, and SSL settings.",
   ESOCKETTIMEDOUT: "Connection timed out. Check the host, port, firewall, and SSL settings.",
-  ECONNRESET: "The connection was reset by the server. Check the server, network, and SSL settings.",
+  ECONNRESET:
+    "The connection was reset by the server. Check the server, network, and SSL settings.",
   EPIPE: "The server closed the connection unexpectedly. Check the server and SSL settings.",
   "28P01": "Authentication failed. Check the username and password.",
   "28000": "Authentication failed. The server rejected this user or host.",
@@ -35,7 +36,7 @@ const GENERIC_FAILURE_MESSAGE =
   "Could not connect to PostgreSQL. Verify the host, port, database, and network access.";
 
 const SSL_VERIFICATION_FAILURE_MESSAGE =
-  "SSL certificate verification failed. Use SSL mode \"require\" for self-signed certificates, " +
+  'SSL certificate verification failed. Use SSL mode "require" for self-signed certificates, ' +
   "or trust the server certificate in your operating system CA store for verify-full.";
 
 export class ConnectionAttemptError extends Error {
@@ -91,7 +92,7 @@ export function describeConnectionFailure(error: unknown): string {
   const message = readMessage(error).toLowerCase();
 
   if (message.includes("does not support ssl")) {
-    return "The server does not support SSL connections. Set SSL mode to \"disable\" or enable SSL on the server.";
+    return 'The server does not support SSL connections. Set SSL mode to "disable" or enable SSL on the server.';
   }
 
   if (message.includes("timeout")) {

@@ -59,7 +59,8 @@ class FakePoolManager {
 
     return { status: "disconnected" };
   });
-  readonly getState = (id: string): ConnectionState => this.states.get(id) ?? { status: "disconnected" };
+  readonly getState = (id: string): ConnectionState =>
+    this.states.get(id) ?? { status: "disconnected" };
   readonly closeAll = vi.fn(async (): Promise<void> => undefined);
   readonly onModuleDestroy = vi.fn(async (): Promise<void> => undefined);
 }
@@ -142,10 +143,7 @@ describe("connection management API (e2e)", () => {
   }
 
   it("creates a saved connection without exposing secrets", async () => {
-    const response = await server()
-      .post(API_ROUTES.connections)
-      .send(createPayload())
-      .expect(201);
+    const response = await server().post(API_ROUTES.connections).send(createPayload()).expect(201);
 
     expect(response.body).toMatchObject({
       name: "Local Development",
@@ -234,9 +232,7 @@ describe("connection management API (e2e)", () => {
 
     expect(status.body).toEqual({ id: created.id, status: "connected" });
 
-    const disconnected = await server()
-      .post(connectionPath(created.id, "disconnect"))
-      .expect(200);
+    const disconnected = await server().post(connectionPath(created.id, "disconnect")).expect(200);
 
     expect(disconnected.body).toEqual({ id: created.id, status: "disconnected" });
   });
@@ -263,7 +259,11 @@ describe("connection management API (e2e)", () => {
       .send(createPayload({ name: "Renamed", host: "db.example.com", password: undefined }))
       .expect(200);
 
-    expect(response.body).toMatchObject({ name: "Renamed", host: "db.example.com", hasPassword: true });
+    expect(response.body).toMatchObject({
+      name: "Renamed",
+      host: "db.example.com",
+      hasPassword: true,
+    });
     expect(credentials.entries.get(credentialId)).toBe("api-secret");
     expect(pools.disconnect).toHaveBeenCalledWith(created.id);
   });

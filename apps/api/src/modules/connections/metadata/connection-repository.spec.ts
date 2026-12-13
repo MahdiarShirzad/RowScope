@@ -67,8 +67,9 @@ describe("ConnectionRepository", () => {
   it("enforces unique connection names regardless of case", () => {
     repository.insert(buildRecord());
 
-    expect(() => repository.insert(buildRecord({ id: randomUUID(), name: "local development" })))
-      .toThrow();
+    expect(() =>
+      repository.insert(buildRecord({ id: randomUUID(), name: "local development" })),
+    ).toThrow();
 
     try {
       repository.insert(buildRecord({ id: randomUUID(), name: "LOCAL DEVELOPMENT" }));

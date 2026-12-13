@@ -118,7 +118,8 @@ export function resolveConnectionUri(uri: string): ResolvedConnectionConfig {
     throw new ConnectionConfigError("The connection URI port must be between 1 and 65535.");
   }
 
-  const password = typeof parsed.password === "string" && parsed.password.length > 0 ? parsed.password : undefined;
+  const password =
+    typeof parsed.password === "string" && parsed.password.length > 0 ? parsed.password : undefined;
 
   return { host, port, database, username, sslMode, password };
 }
@@ -151,7 +152,9 @@ function resolveUriSslMode(url: URL): ConnectionSslMode {
       return "disable";
     }
 
-    throw new ConnectionConfigError('The "ssl" URI parameter must be true or false. Prefer sslmode.');
+    throw new ConnectionConfigError(
+      'The "ssl" URI parameter must be true or false. Prefer sslmode.',
+    );
   }
 
   return "disable";

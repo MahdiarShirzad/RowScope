@@ -7,15 +7,7 @@ import { Loader2, Pencil, Plug, Store, Trash2, TriangleAlert, Unplug } from "luc
 
 import { ConnectionStatusBadge } from "./connection-status";
 
-function DetailRow({
-  label,
-  value,
-  mono,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}) {
+function DetailRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex flex-col gap-0.5">
       <dt className="text-muted-foreground text-[11px] tracking-wide uppercase">{label}</dt>

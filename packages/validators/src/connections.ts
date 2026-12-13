@@ -123,4 +123,3 @@ export type ConnectionUpdateInput = z.infer<typeof updateConnectionSchema>;
 export type ConnectionTestInput = z.infer<typeof testConnectionSchema>;
 export type ConnectionSslModeValue = z.infer<typeof connectionSslModeSchema>;
 export type ConnectionStatusValue = z.infer<typeof connectionStatusSchema>;
-

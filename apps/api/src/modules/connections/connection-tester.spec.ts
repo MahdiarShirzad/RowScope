@@ -55,7 +55,9 @@ describe("ConnectionTester", () => {
 
   it("verifies connectivity with SELECT 1 and reports server version", async () => {
     pg.FakePool.queryImpl = async (sql) =>
-      sql === "SHOW server_version" ? { rows: [{ server_version: "16.2" }] } : { rows: [{ ok: 1 }] };
+      sql === "SHOW server_version"
+        ? { rows: [{ server_version: "16.2" }] }
+        : { rows: [{ ok: 1 }] };
 
     const result = await tester.test(config);
 

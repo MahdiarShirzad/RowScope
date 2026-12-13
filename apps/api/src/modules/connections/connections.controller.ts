@@ -86,7 +86,9 @@ export class ConnectionsController {
 
   @Get(":id/status")
   @Header("Cache-Control", "no-store")
-  status(@Param("id", new ZodValidationPipe(connectionIdSchema)) id: string): ConnectionStatusResponse {
+  status(
+    @Param("id", new ZodValidationPipe(connectionIdSchema)) id: string,
+  ): ConnectionStatusResponse {
     return this.connections.status(id);
   }
 }

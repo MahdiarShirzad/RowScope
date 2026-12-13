@@ -75,7 +75,9 @@ class FakePoolManager {
   getState = (id: string): ConnectionState => this.states.get(id) ?? { status: "disconnected" };
 }
 
-const fieldsInput = (overrides: Partial<Extract<ConnectionWriteInput, { method: "fields" }>> = {}) =>
+const fieldsInput = (
+  overrides: Partial<Extract<ConnectionWriteInput, { method: "fields" }>> = {},
+) =>
   ({
     name: "Local Development",
     method: "fields",
@@ -179,9 +181,9 @@ describe("ConnectionService", () => {
     it("rejects duplicate names case-insensitively", async () => {
       await service.create(fieldsInput());
 
-      await expect(service.create(fieldsInput({ name: "local development" }))).rejects.toBeInstanceOf(
-        ConflictException,
-      );
+      await expect(
+        service.create(fieldsInput({ name: "local development" })),
+      ).rejects.toBeInstanceOf(ConflictException);
       expect(repository.list()).toHaveLength(1);
     });
 
@@ -196,7 +198,9 @@ describe("ConnectionService", () => {
     it("fails with an actionable error when the credential store is unavailable", async () => {
       credentials.failure = new CredentialStoreUnavailableError();
 
-      await expect(service.create(fieldsInput())).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(service.create(fieldsInput())).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
       expect(repository.list()).toEqual([]);
     });
   });
@@ -206,7 +210,10 @@ describe("ConnectionService", () => {
       const created = await service.create(fieldsInput());
       const credentialId = repository.findById(created.id)?.credentialId;
 
-      const updated = await service.update(created.id, fieldsInput({ name: "Renamed", password: undefined }));
+      const updated = await service.update(
+        created.id,
+        fieldsInput({ name: "Renamed", password: undefined }),
+      );
 
       expect(updated).toMatchObject({ id: created.id, name: "Renamed", hasPassword: true });
       expect(repository.findById(created.id)?.credentialId).toBe(credentialId);
@@ -254,7 +261,9 @@ describe("ConnectionService", () => {
     });
 
     it("returns 404 for unknown connections", async () => {
-      await expect(service.update(randomUUID(), fieldsInput())).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.update(randomUUID(), fieldsInput())).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 
@@ -340,7 +349,10 @@ describe("ConnectionService", () => {
       pools.states.set(created.id, { status: "connected" });
 
       expect(service.status(created.id)).toEqual({ id: created.id, status: "connected" });
-      expect(await service.disconnect(created.id)).toEqual({ id: created.id, status: "disconnected" });
+      expect(await service.disconnect(created.id)).toEqual({
+        id: created.id,
+        status: "disconnected",
+      });
       expect(service.status(created.id)).toEqual({ id: created.id, status: "disconnected" });
     });
 

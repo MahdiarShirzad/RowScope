@@ -67,11 +67,7 @@ async function toApiError(response: Response): Promise<ApiRequestError> {
   return new ApiRequestError(errorMessageFrom(payload, response.status), response.status);
 }
 
-async function request<T>(
-  path: string,
-  schema: z.ZodType<T>,
-  init?: RequestInit,
-): Promise<T> {
+async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {

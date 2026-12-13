@@ -61,8 +61,12 @@ describe("resolveConnectionInput", () => {
   });
 
   it("supports ssl=true as verified TLS and ssl=false as disabled", () => {
-    expect(resolveConnectionUri("postgres://alice@localhost/app?ssl=true").sslMode).toBe("verify-full");
-    expect(resolveConnectionUri("postgres://alice@localhost/app?ssl=false").sslMode).toBe("disable");
+    expect(resolveConnectionUri("postgres://alice@localhost/app?ssl=true").sslMode).toBe(
+      "verify-full",
+    );
+    expect(resolveConnectionUri("postgres://alice@localhost/app?ssl=false").sslMode).toBe(
+      "disable",
+    );
   });
 
   it("defaults to disabled TLS", () => {

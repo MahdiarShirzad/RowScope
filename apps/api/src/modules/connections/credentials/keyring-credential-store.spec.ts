@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  CREDENTIAL_SERVICE_NAME,
-  CredentialStoreUnavailableError,
-} from "./credential-store.js";
+import { CREDENTIAL_SERVICE_NAME, CredentialStoreUnavailableError } from "./credential-store.js";
 
 const keyring = vi.hoisted(() => {
   class AsyncEntry {

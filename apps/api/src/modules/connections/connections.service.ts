@@ -23,7 +23,10 @@ import {
 } from "./connection-config.js";
 import { ConnectionAttemptError } from "./connection-errors.js";
 import { ConnectionTester } from "./connection-tester.js";
-import { CREDENTIAL_STORE, CredentialStoreUnavailableError } from "./credentials/credential-store.js";
+import {
+  CREDENTIAL_STORE,
+  CredentialStoreUnavailableError,
+} from "./credentials/credential-store.js";
 import type { CredentialStore } from "./credentials/credential-store.js";
 import {
   ConnectionRepository,
@@ -226,7 +229,9 @@ export class ConnectionService {
   }
 
   async #toSummary(record: ConnectionRecord): Promise<ConnectionSummary> {
-    const hasPassword = record.credentialId ? await this.credentials.has(record.credentialId) : false;
+    const hasPassword = record.credentialId
+      ? await this.credentials.has(record.credentialId)
+      : false;
     const state = this.pools.getState(record.id);
 
     return {

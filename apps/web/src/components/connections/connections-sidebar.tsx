@@ -4,16 +4,7 @@ import type { ConnectionSummary } from "@rowscope/shared-types";
 import { Badge } from "@rowscope/ui/components/badge";
 import { Button } from "@rowscope/ui/components/button";
 import { cn } from "@rowscope/ui/lib/utils";
-import {
-  Database,
-  Loader2,
-  Pencil,
-  Plug,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Unplug,
-} from "lucide-react";
+import { Database, Loader2, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
 
 import { ConnectionStatusDot, connectionStatusLabel } from "./connection-status";
 

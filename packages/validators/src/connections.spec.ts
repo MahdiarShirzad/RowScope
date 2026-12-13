@@ -65,17 +65,21 @@ describe("createConnectionSchema", () => {
 
   it("rejects out-of-range ports", () => {
     expect(createConnectionSchema.safeParse({ ...fieldsPayload, port: 0 }).success).toBe(false);
-    expect(createConnectionSchema.safeParse({ ...fieldsPayload, port: 65_536 }).success).toBe(false);
+    expect(createConnectionSchema.safeParse({ ...fieldsPayload, port: 65_536 }).success).toBe(
+      false,
+    );
   });
 
   it("rejects empty passwords so edits cannot erase stored credentials", () => {
-    expect(createConnectionSchema.safeParse({ ...fieldsPayload, password: "" }).success).toBe(false);
+    expect(createConnectionSchema.safeParse({ ...fieldsPayload, password: "" }).success).toBe(
+      false,
+    );
   });
 
   it("allows passwordless configurations", () => {
-    expect(createConnectionSchema.safeParse({ ...fieldsPayload, password: undefined }).success).toBe(
-      true,
-    );
+    expect(
+      createConnectionSchema.safeParse({ ...fieldsPayload, password: undefined }).success,
+    ).toBe(true);
   });
 
   it("rejects unknown properties", () => {

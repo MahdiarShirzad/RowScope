@@ -64,7 +64,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
 
     // Log the error type only. Unknown errors could carry sensitive payloads.
-    this.#logger.error(`Unhandled API error (${exception instanceof Error ? exception.name : typeof exception}).`);
+    this.#logger.error(
+      `Unhandled API error (${exception instanceof Error ? exception.name : typeof exception}).`,
+    );
 
     return {
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
