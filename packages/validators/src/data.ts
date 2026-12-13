@@ -91,7 +91,7 @@ export const dataRowsQuerySchema = z.strictObject({
 
 export type DataRowsQuery = z.infer<typeof dataRowsQuerySchema>;
 
-const dataCellValueSchema: z.ZodType<DataCellValue> = z.lazy(() =>
+export const dataCellValueSchema: z.ZodType<DataCellValue> = z.lazy(() =>
   z.union([
     z.null(),
     z.boolean(),

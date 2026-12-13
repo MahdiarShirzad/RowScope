@@ -54,6 +54,23 @@ export function relationRowsPath(
   return `${schemaRelationsPath(connectionId, database, schema)}/${encodeURIComponent(relation)}/rows`;
 }
 
+/** SQL Workspace execution and history endpoints. */
+export function databaseQueriesPath(connectionId: string, database: string): string {
+  return `${connectionDatabasesPath(connectionId)}/${encodeURIComponent(database)}/queries`;
+}
+
+export function queryCancelPath(
+  connectionId: string,
+  database: string,
+  executionId: string,
+): string {
+  return `${databaseQueriesPath(connectionId, database)}/${encodeURIComponent(executionId)}/cancel`;
+}
+
+export function queryHistoryPath(connectionId: string): string {
+  return `${connectionPath(connectionId)}/query-history`;
+}
+
 export interface HealthResponse {
   status: "ok";
   service: string;
@@ -68,6 +85,10 @@ export interface ApiErrorResponse {
   statusCode: number;
   message: string | string[];
   error: string;
+  /** Machine-readable PostgreSQL SQLSTATE when a database error caused this response. */
+  code?: string;
+  /** One-based character position in the submitted SQL, when PostgreSQL reports one. */
+  position?: number;
   path?: string;
   timestamp?: string;
 }
