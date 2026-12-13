@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# Tooling caches
+.turbo/
+.eslintcache
+coverage/
+.vitest/
+
+# Environment files (never commit credentials or local configuration)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+*.swp
+
+# Local application data (saved connections, SQLite metadata)
+.data/
+*.sqlite
+*.sqlite3
+*.db
+
+# Deployment
+.vercel/
