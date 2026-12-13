@@ -4,9 +4,10 @@ RowScope is a local-first PostgreSQL database client inspired by MongoDB Compass
 developers who want to browse databases, inspect tables, filter records, and edit data visually
 without writing SQL for every operation.
 
-> **Current status: database explorer milestone.** The monorepo, local development workflow, design
-> tokens, shared packages, a health-checked API, a complete saved-connection manager, and a read-only
-> PostgreSQL metadata explorer are in place. Browsing table records is the next milestone.
+> **Current status: data browser milestone.** The monorepo, local development workflow, design
+> tokens, shared packages, a health-checked API, a complete saved-connection manager, a read-only
+> PostgreSQL metadata explorer, and a server-driven, type-aware record browser are in place.
+> Record editing and the SQL editor are future milestones.
 
 ## Overview
 
@@ -23,25 +24,27 @@ monitoring, role management, and schema visualization are intentionally deferred
 Milestone 2 implements saved connection management end to end: a light-themed sidebar and dialogs,
 SQLite-backed metadata, OS keychain credentials, connection testing, and managed `pg.Pool`
 lifecycles. Milestone 3 adds a read-only Database Explorer: databases, schemas, tables, views, and
-relation structure read from PostgreSQL catalogs through those managed pools. It does not read or
-edit table rows, and it does not execute user SQL.
+relation structure read from PostgreSQL catalogs through those managed pools. Milestone 4 adds a
+read-only Data Browser: bounded server-side paging, sorting, structured filters, text search, column
+visibility, type-aware cells, and a row inspector. Record editing and arbitrary SQL are not
+implemented.
 
 ## Technology stack
 
-| Area            | Choice                                                        |
-| --------------- | ------------------------------------------------------------- |
-| Frontend        | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
-| UI              | shadcn/ui-style primitives, Lucide icons, shared UI package   |
-| Client data     | TanStack Query (TanStack Table is planned for the data grid)  |
-| SQL editing     | CodeMirror 6 (planned for the SQL tab)                        |
-| Schema diagrams | React Flow (planned)                                          |
-| Backend         | NestJS 12, TypeScript, REST                                   |
-| PostgreSQL      | `pg` / node-postgres (one managed pool per active connection) |
-| Metadata        | SQLite via `better-sqlite3` with versioned migrations         |
-| Credentials     | OS credential store via `@napi-rs/keyring`                    |
-| Validation      | Zod for shared contracts and environment variables            |
-| Testing         | Vitest                                                        |
-| Monorepo        | pnpm workspaces + Turborepo                                   |
+| Area            | Choice                                                         |
+| --------------- | -------------------------------------------------------------- |
+| Frontend        | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4  |
+| UI              | shadcn/ui-style primitives, Lucide icons, shared UI package    |
+| Client data     | TanStack Query; custom typed data grid with no grid dependency |
+| SQL editing     | CodeMirror 6 (planned for the SQL tab)                         |
+| Schema diagrams | React Flow (planned)                                           |
+| Backend         | NestJS 12, TypeScript, REST                                    |
+| PostgreSQL      | `pg` / node-postgres (one managed pool per active connection)  |
+| Metadata        | SQLite via `better-sqlite3` with versioned migrations          |
+| Credentials     | OS credential store via `@napi-rs/keyring`                     |
+| Validation      | Zod for shared contracts and environment variables             |
+| Testing         | Vitest                                                         |
+| Monorepo        | pnpm workspaces + Turborepo                                    |
 
 ## Repository structure
 
@@ -55,6 +58,7 @@ edit table rows, and it does not execute user SQL.
 │   │   │   ├── modules
 │   │   │   │   ├── connections  # Metadata, credentials, testing, pool lifecycle
 │   │   │   │   ├── explorer     # Read-only catalog metadata and explorer endpoints
+│   │   │   │   ├── data         # Read-only relation rows, filters, sorting, search, counts
 │   │   │   │   └── health       # Health endpoint, unit + e2e tests
 │   │   │   ├── app.controller.ts
 │   │   │   ├── app.module.ts
@@ -207,7 +211,8 @@ credentials will be accepted only by the backend and will never be exposed in AP
   global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`).
 - Every request body and connection id is validated again with the shared Zod schemas through
   `ZodValidationPipe`; the browser validation is only a UX convenience.
-- Modular boundaries live under `src/modules`. `health` and `connections` are implemented.
+- Modular boundaries live under `src/modules`. `health`, `connections`, `explorer`, and `data`
+  are implemented.
 - A global exception filter normalizes errors into the shared `ApiErrorResponse` shape. Unexpected
   errors become a generic `500`, so driver details, URIs, and credentials cannot leak through a
   response.
@@ -219,7 +224,8 @@ The module boundaries are:
 | --------------- | ------------------------------------------------------------ | ----------- |
 | `connections`   | Saved connection metadata, testing, lifecycle, pool registry | Implemented |
 | `explorer`      | Database, schema, relation, and structure metadata           | Implemented |
-| `tables`        | Rows, filters, sorting, pagination, mutations                | Planned     |
+| `data`          | Read-only rows, filters, sorting, pagination, search, counts | Implemented |
+| `tables`        | Row mutations (insert, update, delete)                       | Planned     |
 | `queries`       | Privileged arbitrary SQL execution with safeguards           | Planned     |
 | `introspection` | Catalog queries shared by databases, schemas, and tables     | Planned     |
 
@@ -416,6 +422,92 @@ entry; manual refresh invalidates the connection's metadata queries.
   deletes saved metadata. Keyring entries can be removed by deleting the connection first, or via
   your OS keychain manager.
 
+### Data browser
+
+The Data Browser is strictly read-only. It never inserts, updates, deletes, or executes user SQL.
+Rows are always paged, sorted, filtered, and searched by PostgreSQL; the browser never receives a
+whole table.
+
+#### Endpoint
+
+| Method | Path                                                                            | Purpose                       |
+| ------ | ------------------------------------------------------------------------------- | ----------------------------- |
+| `GET`  | `/connections/:id/databases/:database/schemas/:schema/relations/:relation/rows` | Read one bounded page of rows |
+
+Query parameters:
+
+| Parameter       | Default      | Notes                                                      |
+| --------------- | ------------ | ---------------------------------------------------------- |
+| `offset`        | `0`          | Integer, 0 to 10,000,000                                   |
+| `limit`         | `50`         | Integer, 1 to 200                                          |
+| `count`         | `estimate`   | `none`, `estimate`, or `exact`                             |
+| `filterMatch`   | `all`        | `all` (AND) or `any` (OR)                                  |
+| `columns`       | all columns  | JSON array of column names; validated against the catalog  |
+| `sort`          | primary key  | JSON array of `{ "column", "direction": "asc" \| "desc" }` |
+| `filters`       | none         | JSON array of structured filters, at most 20               |
+| `search`        | none         | Literal text, at most 500 characters                       |
+| `searchColumns` | text default | JSON array of searchable columns                           |
+
+Structured values travel as URL-encoded JSON and are parsed by a Zod schema. A malformed value is a
+validation error; it is never treated as SQL.
+
+#### Pagination and counts
+
+- Offset pagination with a default page size of 50 and a hard maximum of 200. `limit + 1` rows are
+  read to compute `hasMore` without a second query.
+- Ordering is deterministic by primary key, including composite keys. Tables without a key fall back
+  to `ctid` (`physical`) or `unstable` for views and materialized views whose query is not a simple
+  keyed scan. The response states the mode and whether paging is stable, and the UI warns when it is
+  not.
+- An exact `COUNT(*)` is never automatic. `estimate` reads `pg_class.reltuples` only when no filter
+  or search is applied; a filtered estimate is reported as `null` rather than mislabelled. `exact`
+  runs as a separate statement in its own transaction with a 5-second `statement_timeout`; a timeout
+  or permission failure returns `total: null` and does not fail the row page.
+- Exact and estimated totals are separate fields (`mode: "exact" | "estimated"`) and the UI marks
+  estimates with `~`.
+
+#### Filters and search
+
+- Filters are structured: `{ column, operator, value }`. Operators are allowlisted per column
+  category and include equality and ordering, `IS NULL`, text `ILIKE` operators, `IN`/`NOT IN`,
+  JSON/JSONB containment, array containment, and empty-string/empty-array checks.
+- Multiple filters combine with `all` (AND) or `any` (OR). Values are bound parameters. Text
+  operators use `ILIKE ... ESCAPE '\'` with `%`, `_`, and `\` escaped, so a search stays a literal
+  substring match.
+- Global search runs on the server over text-like columns (text, uuid, enum, network). If no columns
+  are selected, up to 10 eligible columns are searched. Explicitly selected columns must be
+  searchable, or the request is rejected. Large binary and JSON fields never participate.
+
+#### Type handling
+
+- Column metadata is read from `pg_attribute`/`pg_type` on every request; requested columns, sort
+  columns, and filter columns must exist in the relation.
+- `bigint` and `numeric` are returned as strings so no precision is lost to JavaScript numbers.
+- `json`/`jsonb` are returned as text and rendered as structured, expandable JSON. Arrays are
+  selected as JSON and shown as a count with an inspector; `bytea` becomes a compact descriptor
+  (`byteLength`, short base64 preview).
+- `date`, `time`, `timestamp`, and `timestamptz` are selected as PostgreSQL text and displayed without
+  browser timezone conversion. `timestamptz` therefore uses the PostgreSQL session timezone, not the
+  browser's.
+- SQL `NULL` is rendered separately from empty strings (`""`), zero, `false`, `[]`, and `{}`.
+- Queries select an explicit column list; `SELECT *` is never used.
+
+#### Frontend grid
+
+- The relation workspace now opens on **Data** with **Structure** beside it. Structure metadata loads
+  only when that tab is opened.
+- The grid is a semantic table with sticky headers, a sticky row-number column, horizontal scrolling,
+  type labels, sort indicators, and fixed row density. No grid library was added: the milestone did
+  not need virtualization or editing.
+- Sorting cycles ascending → descending → unsorted; shift-click adds a second or third sort key.
+- Filters, search, sorting, page size, and column visibility reset `offset` to 0. Column visibility
+  sends only the visible column list to the API; it is presentation-only and never alters the schema.
+- Search is debounced by 350 ms. Query keys include connection, database, schema, relation, offset,
+  limit, columns, sort, filters, match mode, search, search columns, and count mode. TanStack Query
+  aborts superseded requests and keys pages separately, so rows from another relation cannot appear.
+- Selecting a row opens a read-only side inspector with full text, JSON, arrays, binary metadata, and
+  NULL values. There are no edit controls.
+
 ### Security baseline
 
 - Frontend and API bind to `127.0.0.1` by default.
@@ -506,10 +598,18 @@ Coverage includes:
 - Database target pools: per-database reuse, LRU eviction, failure isolation, disconnect, and
   shutdown cleanup.
 - Service-level create/update/delete/test/connect/disconnect/status behavior, password preservation,
-  and credential cleanup. The API e2e suite exercises the HTTP contract and sanitized error shapes
-  (118 API tests across 12 files).
-- Web explorer navigation, lazy expansion, selection, loading/empty/error states, structure tabs,
-  and per-connection cache scoping with mocked API calls (18 web tests).
+  and credential cleanup. The API e2e suite exercises the HTTP contract and sanitized error shapes.
+- Safe row retrieval: identifier quoting, bound values, allowlisted operators, LIKE escaping,
+  deterministic ordering, and composite primary keys (15 SQL builder tests).
+- Row service behavior: column and filter validation, page bounds, estimate versus exact counts,
+  count timeout isolation, missing relations, permission errors, and cell normalization (14 tests).
+- The rows HTTP endpoint: contract shape, pagination, sorting, filters, search, bigint preservation,
+  injection attempts, disconnected connections, and missing relations (5 e2e tests).
+- Web data grid: typed cells and NULL, loading/empty/error states, sorting, paging, exact-count
+  opt-in, structured filters, debounced search, column visibility, row inspection, stale-relation
+  protection, and cache-key scoping with mocked rows calls (31 web tests).
+- The full suite is now 152 API tests across 15 files, 31 web tests across 3 files, and 35 validator
+  tests. None of these use a real PostgreSQL server; they mock `pg` or the rows client.
 
 Manual verification also covered the full UI flow: empty state, field and URI creation, test failure
 messages, save, list/detail rendering, connect failure, edit with a blank password preserving the
@@ -521,8 +621,9 @@ keyring credential, and delete removing both metadata and the keyring entry.
    connection CRUD/test endpoints, connection sidebar.~~ **Implemented in milestone 2.**
 2. ~~**Exploration:** database/schema browser, table list, table structure view.~~ **Implemented in
    milestone 3.**
-3. **Data workspace:** interactive grid with filtering, sorting, pagination, inline editing, and
-   insert/delete flows with confirmation.
-4. **SQL editor:** CodeMirror 6 editor with parameter-safe execution safeguards.
-5. **Advanced:** query performance analysis, EXPLAIN visualization, monitoring, roles, and schema
+3. ~~**Data browsing:** read-only grid with filtering, sorting, pagination, search, and a cell
+   inspector.~~ **Implemented in milestone 4.**
+4. **Data editing:** inline editing plus insert/delete flows with confirmation.
+5. **SQL editor:** CodeMirror 6 editor with parameter-safe execution safeguards.
+6. **Advanced:** query performance analysis, EXPLAIN visualization, monitoring, roles, and schema
    visualization.
