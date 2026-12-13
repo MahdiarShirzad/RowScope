@@ -16,5 +16,5 @@
     "incremental": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "dist", "src/**/*.spec.ts", "test/**"]
+  "exclude": ["node_modules", "dist", "test/**"]
 }
