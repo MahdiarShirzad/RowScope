@@ -196,6 +196,9 @@ describe("ORDER BY", () => {
 describe("SELECT expressions and normalization", () => {
   it("selects typed expressions instead of SELECT *", () => {
     expect(selectExpression(column({ name: "blob", typeName: "bytea" }))).toContain("octet_length");
+    expect(selectExpression(column({ name: "blob", typeName: "bytea" }))).toContain(
+      'CASE WHEN "blob" IS NULL THEN NULL ELSE',
+    );
     expect(selectExpression(column({ name: "tags", typeName: "_text", isArray: true }))).toBe(
       'to_jsonb("tags") AS "tags"',
     );

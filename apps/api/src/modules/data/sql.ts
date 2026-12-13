@@ -279,10 +279,12 @@ export function selectExpression(column: RelationColumn): string {
 
   switch (category) {
     case "binary":
+      // Preserve SQL NULL instead of turning it into a descriptor object.
       return (
+        `CASE WHEN ${identifier} IS NULL THEN NULL ELSE ` +
         `json_build_object('$type', 'bytea', ` +
         `'byteLength', octet_length(${identifier}), ` +
-        `'previewBase64', encode(substring(${identifier} from 1 for 32), 'base64')) AS ${alias}`
+        `'previewBase64', encode(substring(${identifier} from 1 for 32), 'base64')) END AS ${alias}`
       );
     case "array":
       return `to_jsonb(${identifier}) AS ${alias}`;
