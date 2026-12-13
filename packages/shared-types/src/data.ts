@@ -150,23 +150,22 @@ const TEXT_OPERATORS: DataFilterOperator[] = [
   "not_contains",
   "starts_with",
   "ends_with",
-  "is_empty",
-  "is_not_empty",
 ];
+const EMPTY_OPERATORS: DataFilterOperator[] = ["is_empty", "is_not_empty"];
 
 const CATEGORY_OPERATORS: Record<ColumnCategory, DataFilterOperator[]> = {
   number: [...COMMON_OPERATORS, ...RANGE_OPERATORS, "in", "not_in"],
   bigint: [...COMMON_OPERATORS, ...RANGE_OPERATORS, "in", "not_in"],
   numeric: [...COMMON_OPERATORS, ...RANGE_OPERATORS, "in", "not_in"],
   boolean: [...COMMON_OPERATORS],
-  text: [...COMMON_OPERATORS, ...TEXT_OPERATORS, "in", "not_in"],
+  text: [...COMMON_OPERATORS, ...TEXT_OPERATORS, ...EMPTY_OPERATORS, "in", "not_in"],
   date: [...COMMON_OPERATORS, ...RANGE_OPERATORS],
   time: [...COMMON_OPERATORS, ...RANGE_OPERATORS],
   timestamp: [...COMMON_OPERATORS, ...RANGE_OPERATORS],
   timestamptz: [...COMMON_OPERATORS, ...RANGE_OPERATORS],
   uuid: [...COMMON_OPERATORS, ...TEXT_OPERATORS, "in", "not_in"],
   json: ["is_null", "is_not_null", "json_contains"],
-  array: ["is_null", "is_not_null", "is_empty", "is_not_empty", "array_contains"],
+  array: ["is_null", "is_not_null", ...EMPTY_OPERATORS, "array_contains"],
   binary: ["is_null", "is_not_null"],
   network: [...COMMON_OPERATORS, ...TEXT_OPERATORS, "in", "not_in"],
   enum: [...COMMON_OPERATORS, ...TEXT_OPERATORS, "in", "not_in"],
