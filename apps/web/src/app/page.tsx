@@ -6,7 +6,7 @@ import { ConnectionWorkspace } from "@/components/connections/connection-workspa
 
 export default function HomePage() {
   return (
-    <div className="bg-background flex min-h-dvh flex-col">
+    <div className="bg-background flex h-dvh flex-col overflow-hidden">
       <header className="bg-card flex h-12 shrink-0 items-center justify-between border-b px-3 sm:px-4">
         <div className="flex items-center gap-2.5">
           <span className="bg-accent text-accent-foreground flex size-7 items-center justify-center rounded-md">

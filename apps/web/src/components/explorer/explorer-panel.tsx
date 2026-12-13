@@ -89,7 +89,7 @@ export function ExplorerPanel({
   const selectedDatabase = databasesQuery.data?.find((entry) => entry.name === databaseName);
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="bg-card flex h-10 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-4">
         <nav aria-label="Breadcrumb" className="min-w-0">
           <ol className="flex min-w-0 items-center gap-1 text-xs">
