@@ -44,6 +44,16 @@ export function relationStructurePath(
   return `${schemaRelationsPath(connectionId, database, schema)}/${encodeURIComponent(relation)}/structure`;
 }
 
+/** Read-only record browsing for one relation. */
+export function relationRowsPath(
+  connectionId: string,
+  database: string,
+  schema: string,
+  relation: string,
+): string {
+  return `${schemaRelationsPath(connectionId, database, schema)}/${encodeURIComponent(relation)}/rows`;
+}
+
 export interface HealthResponse {
   status: "ok";
   service: string;
