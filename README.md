@@ -4,10 +4,10 @@ RowScope is a local-first PostgreSQL database client inspired by MongoDB Compass
 developers who want to browse databases, inspect tables, filter records, and edit data visually
 without writing SQL for every operation.
 
-> **Current status: data browser milestone.** The monorepo, local development workflow, design
-> tokens, shared packages, a health-checked API, a complete saved-connection manager, a read-only
-> PostgreSQL metadata explorer, and a server-driven, type-aware record browser are in place.
-> Record editing and the SQL editor are future milestones.
+> **Current status: data editor milestone.** The monorepo, local development workflow, design
+> tokens, shared packages, a health-checked API, a complete saved-connection manager, a PostgreSQL
+> metadata explorer, a server-driven record browser, and safe single-record editing are in place.
+> The SQL editor is a future milestone.
 
 ## Overview
 
@@ -26,8 +26,10 @@ SQLite-backed metadata, OS keychain credentials, connection testing, and managed
 lifecycles. Milestone 3 adds a read-only Database Explorer: databases, schemas, tables, views, and
 relation structure read from PostgreSQL catalogs through those managed pools. Milestone 4 adds a
 read-only Data Browser: bounded server-side paging, sorting, structured filters, text search, column
-visibility, type-aware cells, and a row inspector. Record editing and arbitrary SQL are not
-implemented.
+visibility, type-aware cells, and a row inspector. Milestone 5 adds the Data Editor: type-aware
+insert and edit forms, explicit NULL and default handling, optimistic concurrency with `xmin`,
+confirmed single-record deletion, and read-only states for relations without a safe row identity.
+Arbitrary SQL is not implemented.
 
 ## Technology stack
 
@@ -58,7 +60,7 @@ implemented.
 │   │   │   ├── modules
 │   │   │   │   ├── connections  # Metadata, credentials, testing, pool lifecycle
 │   │   │   │   ├── explorer     # Read-only catalog metadata and explorer endpoints
-│   │   │   │   ├── data         # Read-only relation rows, filters, sorting, search, counts
+│   │   │   │   ├── data         # Relation rows, filters, search, and single-record mutations
 │   │   │   │   └── health       # Health endpoint, unit + e2e tests
 │   │   │   ├── app.controller.ts
 │   │   │   ├── app.module.ts
@@ -224,8 +226,7 @@ The module boundaries are:
 | --------------- | ------------------------------------------------------------ | ----------- |
 | `connections`   | Saved connection metadata, testing, lifecycle, pool registry | Implemented |
 | `explorer`      | Database, schema, relation, and structure metadata           | Implemented |
-| `data`          | Read-only rows, filters, sorting, pagination, search, counts | Implemented |
-| `tables`        | Row mutations (insert, update, delete)                       | Planned     |
+| `data`          | Rows, filters, sorting, search, single-record mutations      | Implemented |
 | `queries`       | Privileged arbitrary SQL execution with safeguards           | Planned     |
 | `introspection` | Catalog queries shared by databases, schemas, and tables     | Planned     |
 
@@ -422,17 +423,21 @@ entry; manual refresh invalidates the connection's metadata queries.
   deletes saved metadata. Keyring entries can be removed by deleting the connection first, or via
   your OS keychain manager.
 
-### Data browser
+### Data browser and editor
 
-The Data Browser is strictly read-only. It never inserts, updates, deletes, or executes user SQL.
-Rows are always paged, sorted, filtered, and searched by PostgreSQL; the browser never receives a
-whole table.
+The Data Browser reads bounded pages; the Data Editor adds single-record insert, update, and
+delete. All SQL runs on the API through the existing managed pools. The browser never receives a
+whole table, never sends SQL, and cannot supply a `WHERE` clause or a column identifier that the
+API has not validated against the catalog.
 
-#### Endpoint
+#### Endpoints
 
-| Method | Path                                                                            | Purpose                       |
-| ------ | ------------------------------------------------------------------------------- | ----------------------------- |
-| `GET`  | `/connections/:id/databases/:database/schemas/:schema/relations/:relation/rows` | Read one bounded page of rows |
+| Method   | Path                                                                            | Purpose                                      |
+| -------- | ------------------------------------------------------------------------------- | -------------------------------------------- |
+| `GET`    | `/connections/:id/databases/:database/schemas/:schema/relations/:relation/rows` | Read one bounded page of rows                |
+| `POST`   | Same path                                                                       | Insert one record                            |
+| `PATCH`  | Same path                                                                       | Update one record by primary key and version |
+| `DELETE` | Same path                                                                       | Delete one record by primary key and version |
 
 Query parameters:
 
@@ -492,6 +497,60 @@ validation error; it is never treated as SQL.
 - SQL `NULL` is rendered separately from empty strings (`""`), zero, `false`, `[]`, and `{}`.
 - Queries select an explicit column list; `SELECT *` is never used.
 
+#### Editing eligibility
+
+Only ordinary and partitioned tables with a primary key are editable. Single-column and composite
+primary keys are supported. Views, materialized views, foreign tables, relations without a primary
+key, and relations whose types cannot be represented safely stay read-only; the response includes
+`editing.editable`, a reason, the primary key columns, and the server-side `insertColumns` and
+`updateColumns` allowlists. The grid hides mutation actions and displays the reason when editing is
+unavailable. `ctid` is still used only as a best-effort display order for non-editable relations;
+it is never a row identity for mutations.
+
+#### Insert, update, and delete
+
+- `POST` accepts `{ "values": { ... } }`. Omitted columns are absent from the INSERT so PostgreSQL
+  applies defaults. An explicit `null` is a SQL NULL; empty strings and empty arrays are values.
+  Generated and identity columns are excluded. `RETURNING` supplies the stored row, including
+  database-generated keys and defaults.
+- `PATCH` accepts `{ "primaryKey": { ... }, "changes": { ... }, "expectedVersion": "..." }`.
+  Primary key columns are immutable. Only changed, allowlisted, non-key columns appear in the
+  UPDATE. Columns missing from `changes` stay untouched, so omitted and NULL remain distinct.
+- `DELETE` accepts `{ "primaryKey": { ... }, "expectedVersion": "..." }` and deletes exactly one
+  row. The UI shows the primary key values and warns that deletion affects PostgreSQL directly.
+- Components run in one transaction on a client from the managed pool. The client is released in
+  `finally`; failures roll back. Values are bound parameters, and identifiers come from catalog
+  metadata and are quoted by the existing helpers.
+
+#### Optimistic concurrency
+
+Editable row reads include `xmin::text` as a version token, returned beside the values as
+`row.version` rather than inside them. Updates and deletes require that token and add
+`xmin::text = $n` to the primary-key condition. A missing row is `404`; a row that still exists but
+no longer matches the version is `409`, and the editor stays open with a refresh message. This is
+per-row detection, not a long-lived lock: a transaction is never held while the user edits, and a
+manual `VACUUM FULL` or logical dump/restore can change `xmin` without changing data. PostgreSQL
+restarts or wraparound can also invalidate a token, which then appears as a conflict and requires a
+refresh.
+
+#### Mutation errors
+
+Known SQLSTATEs map to fixed messages: unique, foreign-key, not-null, and check violations (`400`),
+invalid input and out-of-range/too-long values (`400`), permission denied (`403`), serialization and
+deadlock conflicts (`409`), missing relations or rows (`404`), busy connections (`503`), and timeouts
+(`408`). Constraint and column names come only from structured driver fields. Raw SQL, driver text,
+credentials, and connection strings are never returned.
+
+#### Type-aware editor
+
+The editor reuses the browsing metadata. Numeric, bigint, text, UUID, date/time, boolean, enum,
+JSON/JSONB, and supported one-dimensional arrays have dedicated inputs. Bigint and numeric stay
+strings end to end; JSON is validated before sending; arrays use JSON text and keep element types;
+bytea, ranges, custom types, and unsupported arrays are read-only with an explanation. A NULL
+button is the only way to send SQL NULL: an empty text input sends an empty string, and defaulted
+columns expose a "Use database default" control instead of forcing a value. Cancel warns before
+discarding local changes.
+
 #### Frontend grid
 
 - The relation workspace now opens on **Data** with **Structure** beside it. Structure metadata loads
@@ -506,7 +565,12 @@ validation error; it is never treated as SQL.
   limit, columns, sort, filters, match mode, search, search columns, and count mode. TanStack Query
   aborts superseded requests and keys pages separately, so rows from another relation cannot appear.
 - Selecting a row opens a read-only side inspector with full text, JSON, arrays, binary metadata, and
-  NULL values. There are no edit controls.
+  NULL values; clicking the row itself still inspects it. Editable relations add explicit Inspect,
+  Edit, and Delete actions.
+- Editing uses a focused side panel, not inline grid cells. Saving invalidates the relation's query
+  prefix, so the grid refreshes with the current filters, search, sort, and column visibility. An
+  insert resets to the first page; a delete that empties the last page steps back one page.
+  Inserted rows are never fabricated locally; the server response is authoritative.
 
 ### Security baseline
 
@@ -515,6 +579,9 @@ validation error; it is never treated as SQL.
   connection ids must be UUIDs.
 - Generated SQL must use parameterized values. Identifiers (database/schema/table/column names) must
   be quoted with a strict quoting helper — never string-interpolated from untrusted input.
+- Mutations can only target one record through validated primary key values and an expected `xmin`
+  version. There is no SQL endpoint, no client WHERE clause, no bulk operation, and no allowlisted
+  column outside the catalog-derived insert/update lists.
 - Arbitrary SQL execution is privileged and will require explicit safeguards, including confirmation
   for destructive statements and restricted response handling.
 - Passwords live only in the OS credential store. They are never written to SQLite, browser storage,
@@ -607,9 +674,17 @@ Coverage includes:
   injection attempts, disconnected connections, and missing relations (5 e2e tests).
 - Web data grid: typed cells and NULL, loading/empty/error states, sorting, paging, exact-count
   opt-in, structured filters, debounced search, column visibility, row inspection, stale-relation
-  protection, and cache-key scoping with mocked rows calls (31 web tests).
-- The full suite is now 152 API tests across 15 files, 31 web tests across 3 files, and 35 validator
-  tests. None of these use a real PostgreSQL server; they mock `pg` or the rows client.
+  protection, and cache-key scoping with mocked rows calls.
+- Data mutations: insert defaults and explicit NULL, generated and identity columns, composite keys,
+  changed-column updates, immutable keys, optimistic conflicts, missing rows, constraint and
+  permission mapping, SQL injection attempts, transaction rollback, and client release.
+- Web record editor: actions and read-only states, type-aware inputs, explicit NULL, defaulted
+  columns, validation, unsaved-change warnings, delete confirmation, saving state, conflicts, and
+  cache invalidation with mocked mutation calls (42 web tests).
+- Opt-in integration suites in `apps/api/src/modules/data/*.integration*.spec.ts` run the mutation
+  service and HTTP endpoints against a real database when `ROWSCOPE_TEST_DATABASE_URL` is set. They
+  cover defaults, generated columns, unique/foreign-key/check/not-null errors, composite keys,
+  bigint/numeric precision, arrays, JSON, concurrency, and read-only relations.
 
 Manual verification also covered the full UI flow: empty state, field and URI creation, test failure
 messages, save, list/detail rendering, connect failure, edit with a blank password preserving the
@@ -623,7 +698,8 @@ keyring credential, and delete removing both metadata and the keyring entry.
    milestone 3.**
 3. ~~**Data browsing:** read-only grid with filtering, sorting, pagination, search, and a cell
    inspector.~~ **Implemented in milestone 4.**
-4. **Data editing:** inline editing plus insert/delete flows with confirmation.
+4. ~~**Data editing:** focused record editor plus insert and confirmed single-record delete.~~ **Implemented
+   in milestone 5.**
 5. **SQL editor:** CodeMirror 6 editor with parameter-safe execution safeguards.
 6. **Advanced:** query performance analysis, EXPLAIN visualization, monitoring, roles, and schema
    visualization.
