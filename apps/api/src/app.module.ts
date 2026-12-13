@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 
 import { AppController } from "./app.controller.js";
 import { validateEnvironment } from "./config/env.validation.js";
+import { HealthModule } from "./modules/health/health.module.js";
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { validateEnvironment } from "./config/env.validation.js";
       envFilePath: [".env.local", ".env"],
       validate: validateEnvironment,
     }),
+    HealthModule,
   ],
   controllers: [AppController],
 })
