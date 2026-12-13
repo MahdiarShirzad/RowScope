@@ -42,12 +42,6 @@ export default function HomePage() {
               Saved PostgreSQL connections will appear here.
             </p>
           </div>
-
-          <div className="border-t px-3 py-3">
-            <p className="text-muted-foreground text-[11px] leading-relaxed">
-              Connection management arrives in the next milestone.
-            </p>
-          </div>
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
