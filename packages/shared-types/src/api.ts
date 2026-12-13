@@ -4,9 +4,19 @@
  */
 export const API_ROUTES = {
   health: "/api/health",
+  connections: "/api/connections",
+  connectionTest: "/api/connections/test",
 } as const;
 
 export type ApiRoute = (typeof API_ROUTES)[keyof typeof API_ROUTES];
+
+export type ConnectionAction = "connect" | "disconnect" | "status";
+
+export function connectionPath(id: string, action?: ConnectionAction): string {
+  const path = `${API_ROUTES.connections}/${encodeURIComponent(id)}`;
+
+  return action ? `${path}/${action}` : path;
+}
 
 export interface HealthResponse {
   status: "ok";
