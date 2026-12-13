@@ -12,6 +12,9 @@
     "clean": "rm -rf .next out .turbo"
   },
   "dependencies": {
+    "@rowscope/shared-types": "workspace:*",
+    "@rowscope/validators": "workspace:*",
+    "@tanstack/react-query": "^5.108.7",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
