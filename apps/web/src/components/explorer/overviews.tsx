@@ -67,10 +67,7 @@ export function DatabaseOverview({
         <Metric label="Encoding" value={database.encoding} />
         <Metric label="Collation" value={database.collation} />
         <Metric label="Size" value={formatBytes(database.sizeBytes)} />
-        <Metric
-          label="Connections"
-          value={database.allowConnections ? "Allowed" : "Not allowed"}
-        />
+        <Metric label="Connections" value={database.allowConnections ? "Allowed" : "Not allowed"} />
         <Metric label="Connect permission" value={database.canConnect ? "Granted" : "Denied"} />
       </dl>
 
@@ -138,9 +135,7 @@ export function DatabaseOverview({
 function countByKind(relations: RelationSummary[]) {
   const total = relations.length;
   const views = relations.filter((relation) => relation.kind === "view").length;
-  const materialized = relations.filter(
-    (relation) => relation.kind === "materialized_view",
-  ).length;
+  const materialized = relations.filter((relation) => relation.kind === "materialized_view").length;
   const tables = total - views - materialized;
 
   return { total, tables, views, materialized };
@@ -192,7 +187,9 @@ export function SchemaOverview({
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full border-collapse text-sm">
-            <caption className="sr-only">Relations in {database}.{schema}</caption>
+            <caption className="sr-only">
+              Relations in {database}.{schema}
+            </caption>
             <thead>
               <tr className="bg-secondary/60 text-muted-foreground text-left text-[11px] tracking-wide uppercase">
                 <th scope="col" className="px-3 py-1.5 font-medium">

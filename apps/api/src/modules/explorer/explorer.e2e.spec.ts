@@ -212,16 +212,16 @@ describe("database explorer API (e2e)", () => {
   });
 
   it("lists schemas with the requested system filter", async () => {
-    const hidden = await server()
-      .get(databaseSchemasPath(connectionId, "warehouse"))
-      .expect(200);
+    const hidden = await server().get(databaseSchemasPath(connectionId, "warehouse")).expect(200);
 
     expect(hidden.body).toEqual([
       { name: "public", owner: "postgres", isSystem: false, isUserSchema: true },
     ]);
     expect(pool.queries.at(-1)?.parameters).toEqual([false]);
 
-    await server().get(`${databaseSchemasPath(connectionId, "warehouse")}?includeSystem=true`).expect(200);
+    await server()
+      .get(`${databaseSchemasPath(connectionId, "warehouse")}?includeSystem=true`)
+      .expect(200);
     expect(pool.queries.at(-1)?.parameters).toEqual([true]);
   });
 
@@ -268,11 +268,15 @@ describe("database explorer API (e2e)", () => {
 
   it("validates every path and query parameter", async () => {
     await server().get(connectionDatabasesPath("not-a-uuid")).expect(400);
-    await server().get(`${connectionDatabasesPath(connectionId)}?includeTemplates=1`).expect(400);
+    await server()
+      .get(`${connectionDatabasesPath(connectionId)}?includeTemplates=1`)
+      .expect(400);
     await server()
       .get(`${databaseSchemasPath(connectionId, "warehouse")}?includeSystem=yes`)
       .expect(400);
-    await server().get(databaseSchemasPath(connectionId, "x".repeat(513))).expect(400);
+    await server()
+      .get(databaseSchemasPath(connectionId, "x".repeat(513)))
+      .expect(400);
   });
 
   it("returns 404 for missing schemas and relations", async () => {

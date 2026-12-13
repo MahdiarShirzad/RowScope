@@ -152,7 +152,13 @@ function ColumnTable({ columns }: { columns: RelationColumn[] }) {
   );
 }
 
-function IndexesTable({ indexes, kind }: { indexes: IndexInfo[]; kind: RelationStructure["kind"] }) {
+function IndexesTable({
+  indexes,
+  kind,
+}: {
+  indexes: IndexInfo[];
+  kind: RelationStructure["kind"];
+}) {
   if (indexes.length === 0) {
     return (
       <EmptyState>
@@ -300,7 +306,9 @@ function ConstraintsTable({ constraints }: { constraints: ConstraintInfo[] }) {
                 )}
               </td>
               <td className="max-w-80 px-3 py-1.5">
-                <code className="block break-all font-mono text-[11px]">{constraint.definition}</code>
+                <code className="block break-all font-mono text-[11px]">
+                  {constraint.definition}
+                </code>
               </td>
               <td className="px-3 py-1.5">
                 <span className="flex flex-wrap gap-1">
@@ -309,13 +317,17 @@ function ConstraintsTable({ constraints }: { constraints: ConstraintInfo[] }) {
                       deferrable{constraint.initiallyDeferred ? " (initially)" : ""}
                     </Badge>
                   ) : null}
-                  {!constraint.validated ? <Badge variant="destructive">not validated</Badge> : null}
+                  {!constraint.validated ? (
+                    <Badge variant="destructive">not validated</Badge>
+                  ) : null}
                   {constraint.referencedRelation ? (
                     <Badge variant="outline">
                       → {constraint.referencedSchema}.{constraint.referencedRelation}
                     </Badge>
                   ) : null}
-                  {!constraint.deferrable && constraint.validated && !constraint.referencedRelation ? (
+                  {!constraint.deferrable &&
+                  constraint.validated &&
+                  !constraint.referencedRelation ? (
                     <span className="text-muted-foreground text-xs">—</span>
                   ) : null}
                 </span>
@@ -497,7 +509,9 @@ export function RelationStructureView({
             )}
           >
             {entry.label}
-            <span className="text-muted-foreground text-[10px] tabular-nums">{counts[entry.key]}</span>
+            <span className="text-muted-foreground text-[10px] tabular-nums">
+              {counts[entry.key]}
+            </span>
           </button>
         ))}
       </div>
@@ -538,17 +552,15 @@ export function RelationStructureView({
             title="Relationships"
             hint="Outgoing foreign keys. Open a referenced relation to navigate."
           />
-          <RelationshipsTable
-            foreignKeys={structure.foreignKeys}
-            onOpenRelation={onOpenRelation}
-          />
+          <RelationshipsTable foreignKeys={structure.foreignKeys} onOpenRelation={onOpenRelation} />
         </section>
       ) : null}
 
       {structure.kind === "foreign_table" ? (
         <p className="text-muted-foreground flex items-start gap-1.5 text-[11px]">
           <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-          This is a foreign table. Its data lives on an external server; only metadata is shown here.
+          This is a foreign table. Its data lives on an external server; only metadata is shown
+          here.
         </p>
       ) : null}
     </div>

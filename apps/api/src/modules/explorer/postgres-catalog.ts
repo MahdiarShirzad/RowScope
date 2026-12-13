@@ -461,10 +461,7 @@ export async function readPrimaryKey(
   return row ? { name: row.name, columns: row.columns } : null;
 }
 
-export async function readForeignKeys(
-  pool: Pool,
-  relationOid: string,
-): Promise<ForeignKeyInfo[]> {
+export async function readForeignKeys(pool: Pool, relationOid: string): Promise<ForeignKeyInfo[]> {
   const rows = await query<ForeignKeyRow>(
     pool,
     `

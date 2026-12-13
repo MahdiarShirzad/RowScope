@@ -6,7 +6,12 @@ import { cn } from "@rowscope/ui/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Loader2, MousePointerClick, RefreshCw, TriangleAlert } from "lucide-react";
 
-import { fetchDatabases, fetchRelations, fetchRelationStructure, fetchSchemas } from "@/lib/explorer-api";
+import {
+  fetchDatabases,
+  fetchRelations,
+  fetchRelationStructure,
+  fetchSchemas,
+} from "@/lib/explorer-api";
 import { breadcrumbs, explorerKeys, type ExplorerSelection } from "@/lib/explorer";
 
 import { DatabaseOverview, SchemaOverview } from "./overviews";
@@ -92,8 +97,7 @@ export function ExplorerPanel({
         relationName ?? "",
         signal,
       ),
-    enabled:
-      connected && databaseName !== null && schemaName !== null && relationName !== null,
+    enabled: connected && databaseName !== null && schemaName !== null && relationName !== null,
   });
 
   const refreshing =
@@ -125,7 +129,10 @@ export function ExplorerPanel({
                     : { database: null, schema: null, relation: null };
 
               return (
-                <li key={`${crumb.kind}-${crumb.label}`} className="flex min-w-0 items-center gap-1">
+                <li
+                  key={`${crumb.kind}-${crumb.label}`}
+                  className="flex min-w-0 items-center gap-1"
+                >
                   {index > 0 ? (
                     <span className="text-muted-foreground" aria-hidden="true">
                       /
@@ -174,9 +181,7 @@ export function ExplorerPanel({
               <div className="border-border bg-card mx-auto flex size-10 items-center justify-center rounded-md border">
                 <Database className="text-muted-foreground size-5" aria-hidden="true" />
               </div>
-              <h1 className="mt-4 text-base font-semibold tracking-tight">
-                Database explorer
-              </h1>
+              <h1 className="mt-4 text-base font-semibold tracking-tight">Database explorer</h1>
               <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed">
                 Connect this saved connection to browse its databases, schemas, tables, and views.
               </p>

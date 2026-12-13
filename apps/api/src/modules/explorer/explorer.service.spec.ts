@@ -415,9 +415,9 @@ describe("ExplorerService", () => {
       failing as unknown as ConnectionPoolManager,
     );
 
-    await expect(
-      failingService.schemas(connectionId, "offline", false),
-    ).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(failingService.schemas(connectionId, "offline", false)).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
   });
 
   it("passes untrusted identifiers as bound parameters, never as SQL", async () => {

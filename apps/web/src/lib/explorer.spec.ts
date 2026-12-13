@@ -85,13 +85,13 @@ describe("explorer helpers", () => {
     expect(breadcrumbs("Local", { database: null, schema: null, relation: null })).toEqual([
       { label: "Local", kind: "connection" },
     ]);
-    expect(
-      breadcrumbs("Local", { database: "app", schema: "public", relation: "orders" }),
-    ).toEqual([
-      { label: "Local", kind: "connection" },
-      { label: "app", kind: "database" },
-      { label: "public", kind: "schema" },
-      { label: "orders", kind: "relation" },
-    ]);
+    expect(breadcrumbs("Local", { database: "app", schema: "public", relation: "orders" })).toEqual(
+      [
+        { label: "Local", kind: "connection" },
+        { label: "app", kind: "database" },
+        { label: "public", kind: "schema" },
+        { label: "orders", kind: "relation" },
+      ],
+    );
   });
 });

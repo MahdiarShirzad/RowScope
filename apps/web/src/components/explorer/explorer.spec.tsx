@@ -153,9 +153,12 @@ const relationStructure: RelationStructure = {
   constraints: [],
 };
 
-function renderWithClient(node: ReactNode, client = new QueryClient({
-  defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-})) {
+function renderWithClient(
+  node: ReactNode,
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  }),
+) {
   return {
     client,
     ...render(<QueryClientProvider client={client}>{node}</QueryClientProvider>),
@@ -198,7 +201,11 @@ describe("ExplorerTree", () => {
     );
 
     expect(await screen.findByText("app")).toBeTruthy();
-    expect(databases).toHaveBeenCalledWith(connection.id, { includeTemplates: false }, expect.anything());
+    expect(databases).toHaveBeenCalledWith(
+      connection.id,
+      { includeTemplates: false },
+      expect.anything(),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "app" }));
 

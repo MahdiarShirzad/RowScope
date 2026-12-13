@@ -125,7 +125,9 @@ function TreeRow({
           {icon}
         </span>
         <span className="truncate">{label}</span>
-        {meta ? <span className="text-muted-foreground ml-auto shrink-0 text-[10px]">{meta}</span> : null}
+        {meta ? (
+          <span className="text-muted-foreground ml-auto shrink-0 text-[10px]">{meta}</span>
+        ) : null}
       </button>
     </div>
   );
@@ -211,9 +213,7 @@ function SchemaNode({
                   icon={<FolderOpen className="size-3.5" aria-hidden="true" />}
                   label={group.label}
                   meta={group.relations.length}
-                  onToggle={() =>
-                    setOpenGroups((current) => ({ ...current, [group.key]: !open }))
-                  }
+                  onToggle={() => setOpenGroups((current) => ({ ...current, [group.key]: !open }))}
                 />
                 {open ? (
                   <ul className="flex flex-col">
@@ -267,8 +267,7 @@ function DatabaseNode({
   const [expanded, setExpanded] = useState(false);
   const schemasQuery = useQuery({
     queryKey: explorerKeys.schemas(connectionId, databaseName, includeSystem),
-    queryFn: ({ signal }) =>
-      fetchSchemas(connectionId, databaseName, { includeSystem }, signal),
+    queryFn: ({ signal }) => fetchSchemas(connectionId, databaseName, { includeSystem }, signal),
     enabled: expanded,
   });
 
