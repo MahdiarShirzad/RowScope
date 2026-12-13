@@ -6,12 +6,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Plus } from "lucide-react";
 import { useState } from "react";
 
+import { ExplorerPanel } from "@/components/explorer/explorer-panel";
+import { ExplorerTree } from "@/components/explorer/explorer-tree";
 import {
   connectConnection,
   deleteConnection,
   disconnectConnection,
   fetchConnections,
 } from "@/lib/api";
+import { EMPTY_SELECTION, explorerKeys, type ExplorerSelection } from "@/lib/explorer";
 
 import { ConnectionDetails } from "./connection-details";
 import { ConnectionFormDialog } from "./connection-form-dialog";
@@ -23,6 +26,8 @@ type FormState = { mode: "create" } | { mode: "edit"; connection: ConnectionSumm
 export function ConnectionWorkspace() {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<ExplorerSelection>(EMPTY_SELECTION);
+  const [includeSystemSchemas, setIncludeSystemSchemas] = useState(false);
   const [formState, setFormState] = useState<FormState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ConnectionSummary | null>(null);
 
@@ -36,21 +41,47 @@ export function ConnectionWorkspace() {
 
   const invalidateConnections = () => queryClient.invalidateQueries({ queryKey: ["connections"] });
 
+  /**
+   * Metadata belongs to an active pool. Drop every cached level when the pool
+   * goes away so a later connection cannot render metadata from a previous one.
+   */
+  const dropExplorerCache = (connectionId: string) => {
+    queryClient.removeQueries({ queryKey: explorerKeys.all(connectionId) });
+  };
+
+  const resetExplorerState = () => {
+    setSelection(EMPTY_SELECTION);
+    setIncludeSystemSchemas(false);
+  };
+
   const connectMutation = useMutation({
     mutationFn: connectConnection,
+    onSuccess: (_result, id) => {
+      dropExplorerCache(id);
+    },
     onSettled: invalidateConnections,
   });
 
   const disconnectMutation = useMutation({
     mutationFn: disconnectConnection,
+    onSuccess: (_result, id) => {
+      dropExplorerCache(id);
+
+      if (selectedId === id) {
+        resetExplorerState();
+      }
+    },
     onSettled: invalidateConnections,
   });
 
   const deleteMutation = useMutation({
     mutationFn: deleteConnection,
     onSuccess: (_result, id) => {
+      dropExplorerCache(id);
+
       if (selectedId === id) {
         setSelectedId(null);
+        resetExplorerState();
       }
 
       setDeleteTarget(null);
@@ -65,6 +96,11 @@ export function ConnectionWorkspace() {
 
   const selectConnection = (id: string | null) => {
     resetActionState();
+
+    if (id !== selectedId) {
+      resetExplorerState();
+    }
+
     setSelectedId(id);
   };
 
@@ -111,31 +147,59 @@ export function ConnectionWorkspace() {
         onDelete={setDeleteTarget}
         onConnect={(connection) => connectMutation.mutate(connection.id)}
         onDisconnect={(connection) => disconnectMutation.mutate(connection.id)}
+        explorer={
+          selected && selected.status === "connected"
+            ? {
+                connectionId: selected.id,
+                node: (
+                  <ExplorerTree
+                    connection={selected}
+                    selection={selection}
+                    includeSystem={includeSystemSchemas}
+                    onToggleSystemSchemas={setIncludeSystemSchemas}
+                    onSelect={setSelection}
+                  />
+                ),
+              }
+            : undefined
+        }
       />
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <div className="bg-card flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4">
-          <span className="text-muted-foreground text-xs">Connection manager</span>
-          <span className="text-muted-foreground truncate text-xs">
-            {selected ? selected.name : "No connection selected"}
-          </span>
-        </div>
+      {selected ? (
+        selected.status === "connected" ? (
+          <ExplorerPanel
+            connection={selected}
+            selection={selection}
+            includeSystem={includeSystemSchemas}
+            onToggleSystemSchemas={setIncludeSystemSchemas}
+            onSelect={setSelection}
+          />
+        ) : (
+          <main className="flex min-w-0 flex-1 flex-col">
+            <div className="bg-card flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4">
+              <span className="text-muted-foreground text-xs">Connection manager</span>
+              <span className="text-muted-foreground truncate text-xs">{selected.name}</span>
+            </div>
 
-        <section className="flex flex-1 items-start justify-center overflow-y-auto p-6 sm:p-10">
-          {selected ? (
-            <ConnectionDetails
-              connection={selected}
-              pendingAction={selectedAction}
-              actionError={selectedActionError}
-              onConnect={() => connectMutation.mutate(selected.id)}
-              onDisconnect={() => disconnectMutation.mutate(selected.id)}
-              onEdit={() => {
-                resetActionState();
-                setFormState({ mode: "edit", connection: selected });
-              }}
-              onDelete={() => setDeleteTarget(selected)}
-            />
-          ) : (
+            <section className="flex flex-1 items-start justify-center overflow-y-auto p-6 sm:p-10">
+              <ConnectionDetails
+                connection={selected}
+                pendingAction={selectedAction}
+                actionError={selectedActionError}
+                onConnect={() => connectMutation.mutate(selected.id)}
+                onDisconnect={() => disconnectMutation.mutate(selected.id)}
+                onEdit={() => {
+                  resetActionState();
+                  setFormState({ mode: "edit", connection: selected });
+                }}
+                onDelete={() => setDeleteTarget(selected)}
+              />
+            </section>
+          </main>
+        )
+      ) : (
+        <main className="flex min-w-0 flex-1 flex-col">
+          <section className="flex flex-1 items-start justify-center overflow-y-auto p-6 sm:p-10">
             <div className="my-auto max-w-sm text-center">
               <div className="border-border bg-card mx-auto flex size-10 items-center justify-center rounded-md border">
                 <Database className="text-muted-foreground size-5" aria-hidden="true" />
@@ -145,7 +209,7 @@ export function ConnectionWorkspace() {
               </h1>
               <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed">
                 Save local, remote, or cloud PostgreSQL connections. Test them before saving, then
-                connect with a verified pool.
+                connect to explore their databases.
               </p>
               <Button
                 type="button"
@@ -156,9 +220,9 @@ export function ConnectionWorkspace() {
                 Add connection
               </Button>
             </div>
-          )}
-        </section>
-      </main>
+          </section>
+        </main>
+      )}
 
       {formState ? (
         <ConnectionFormDialog
@@ -167,6 +231,8 @@ export function ConnectionWorkspace() {
           onSaved={(saved) => {
             setFormState(null);
             resetActionState();
+            dropExplorerCache(saved.id);
+            resetExplorerState();
             setSelectedId(saved.id);
             void invalidateConnections();
           }}

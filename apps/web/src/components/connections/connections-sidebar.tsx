@@ -5,6 +5,7 @@ import { Badge } from "@rowscope/ui/components/badge";
 import { Button } from "@rowscope/ui/components/button";
 import { cn } from "@rowscope/ui/lib/utils";
 import { Database, Loader2, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { ConnectionStatusDot, connectionStatusLabel } from "./connection-status";
 
@@ -22,6 +23,8 @@ interface ConnectionsSidebarProps {
   onDelete: (connection: ConnectionSummary) => void;
   onConnect: (connection: ConnectionSummary) => void;
   onDisconnect: (connection: ConnectionSummary) => void;
+  /** Database tree for the selected, connected connection. */
+  explorer?: { connectionId: string; node: ReactNode };
 }
 
 function ConnectionRow({
@@ -50,7 +53,7 @@ function ConnectionRow({
   const statusLabel = connectionStatusLabel(connection.status);
 
   return (
-    <li
+    <div
       className={cn(
         "group border-border rounded-md border transition-colors",
         selected ? "bg-secondary border-border" : "hover:bg-secondary/60 border-transparent",
@@ -129,7 +132,7 @@ function ConnectionRow({
           </Button>
         </div>
       </div>
-    </li>
+    </div>
   );
 }
 
@@ -147,6 +150,7 @@ export function ConnectionsSidebar({
   onDelete,
   onConnect,
   onDisconnect,
+  explorer,
 }: ConnectionsSidebarProps) {
   return (
     <aside className="bg-card flex w-full shrink-0 flex-col border-b md:w-72 md:border-r md:border-b-0">
@@ -202,18 +206,20 @@ export function ConnectionsSidebar({
         ) : (
           <ul className="flex flex-col gap-0.5" aria-label="Saved connections">
             {connections.map((connection) => (
-              <ConnectionRow
-                key={connection.id}
-                connection={connection}
-                selected={selectedId === connection.id}
-                connecting={connectingId === connection.id}
-                disconnecting={disconnectingId === connection.id}
-                onSelect={() => onSelect(connection.id)}
-                onEdit={() => onEdit(connection)}
-                onDelete={() => onDelete(connection)}
-                onConnect={() => onConnect(connection)}
-                onDisconnect={() => onDisconnect(connection)}
-              />
+              <li key={connection.id} className="flex flex-col gap-1">
+                <ConnectionRow
+                  connection={connection}
+                  selected={selectedId === connection.id}
+                  connecting={connectingId === connection.id}
+                  disconnecting={disconnectingId === connection.id}
+                  onSelect={() => onSelect(connection.id)}
+                  onEdit={() => onEdit(connection)}
+                  onDelete={() => onDelete(connection)}
+                  onConnect={() => onConnect(connection)}
+                  onDisconnect={() => onDisconnect(connection)}
+                />
+                {explorer?.connectionId === connection.id ? explorer.node : null}
+              </li>
             ))}
           </ul>
         )}
