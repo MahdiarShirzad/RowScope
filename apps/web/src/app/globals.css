@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Include classes authored in the shared UI workspace package. */
+@source "../../../../packages/ui/src";
+
 /*
  * RowScope design tokens.
  *
