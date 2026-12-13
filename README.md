@@ -4,9 +4,9 @@ RowScope is a local-first PostgreSQL database client inspired by MongoDB Compass
 developers who want to browse databases, inspect tables, filter records, and edit data visually
 without writing SQL for every operation.
 
-> **Current status: foundation milestone.** The monorepo, local development workflow, design
-> tokens, shared packages, and a health-checked API are in place. Connection management and the data
-> browser are the next milestone.
+> **Current status: connection management milestone.** The monorepo, local development workflow,
+> design tokens, shared packages, a health-checked API, and a complete saved-connection manager are
+> in place. The data browser is the next milestone.
 
 ## Overview
 
@@ -20,6 +20,10 @@ The initial product scope covers saved PostgreSQL connections, schema and table 
 grid with filtering/sorting/pagination, record editing, and a basic SQL editor. Query analysis,
 monitoring, role management, and schema visualization are intentionally deferred.
 
+Milestone 2 implements saved connection management end to end: a light-themed sidebar and dialogs,
+SQLite-backed metadata, OS keychain credentials, connection testing, and managed `pg.Pool`
+lifecycles. It does not browse databases, schemas, tables, or execute user SQL yet.
+
 ## Technology stack
 
 | Area            | Choice                                                        |
@@ -30,8 +34,9 @@ monitoring, role management, and schema visualization are intentionally deferred
 | SQL editing     | CodeMirror 6 (planned for the SQL tab)                        |
 | Schema diagrams | React Flow (planned)                                          |
 | Backend         | NestJS 12, TypeScript, REST                                   |
-| PostgreSQL      | `pg` / node-postgres (next milestone)                         |
-| Metadata        | SQLite (next milestone)                                       |
+| PostgreSQL      | `pg` / node-postgres (one managed pool per active connection) |
+| Metadata        | SQLite via `better-sqlite3` with versioned migrations         |
+| Credentials     | OS credential store via `@napi-rs/keyring`                    |
 | Validation      | Zod for shared contracts and environment variables            |
 | Testing         | Vitest                                                        |
 | Monorepo        | pnpm workspaces + Turborepo                                   |
@@ -43,8 +48,11 @@ monitoring, role management, and schema visualization are intentionally deferred
 ├── apps
 │   ├── api                      # NestJS REST API (ESM)
 │   │   ├── src
+│   │   │   ├── common           # Global exception filter, Zod validation pipe
 │   │   │   ├── config           # Environment validation and app constants
-│   │   │   ├── modules/health   # Health endpoint, unit + e2e tests
+│   │   │   ├── modules
+│   │   │   │   ├── connections  # Metadata, credentials, testing, pool lifecycle
+│   │   │   │   └── health       # Health endpoint, unit + e2e tests
 │   │   │   ├── app.controller.ts
 │   │   │   ├── app.module.ts
 │   │   │   └── main.ts
@@ -53,7 +61,7 @@ monitoring, role management, and schema visualization are intentionally deferred
 │   └── web                      # Next.js App Router frontend
 │       ├── src
 │       │   ├── app              # Routes, layout, design tokens
-│       │   ├── components       # App shell, query provider, API status
+│       │   ├── components       # App shell, connection manager, API status
 │       │   └── lib              # Typed API client
 │       ├── components.json      # shadcn/ui configuration
 │       └── .env.example
@@ -72,7 +80,18 @@ monitoring, role management, and schema visualization are intentionally deferred
 
 - Node.js **22.11 or newer** (Node 24 is also supported)
 - pnpm **10 or newer** (`corepack enable` is recommended)
-- A local PostgreSQL server is **not required** for the current foundation milestone
+- An OS credential store for saved passwords:
+  - **Linux:** a running Secret Service provider such as GNOME Keyring or KWallet. RowScope pins
+    `@napi-rs/keyring` to the Secret Service backend and refuses to fall back to the kernel keyutils
+    store.
+  - **macOS:** Keychain.
+  - **Windows:** Credential Manager.
+- PostgreSQL is only required when you actually test or connect to a database. Building, running,
+  and the automated test suite do not need a PostgreSQL server.
+
+If the credential store is unavailable, listing connections still works, but saving a password or
+deleting a connection with a stored password returns `503` with an actionable message instead of
+writing a secret anywhere else.
 
 ## Installation
 
@@ -138,12 +157,18 @@ error instead of surfacing later at runtime.
 
 ### API (`apps/api/.env`)
 
-| Variable       | Default                                       | Purpose                                 |
-| -------------- | --------------------------------------------- | --------------------------------------- |
-| `NODE_ENV`     | `development`                                 | Runtime mode                            |
-| `HOST`         | `127.0.0.1`                                   | Bind address (localhost by default)     |
-| `PORT`         | `4000`                                        | API port                                |
-| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins |
+| Variable            | Default                                       | Purpose                                     |
+| ------------------- | --------------------------------------------- | ------------------------------------------- |
+| `NODE_ENV`          | `development`                                 | Runtime mode                                |
+| `HOST`              | `127.0.0.1`                                   | Bind address (localhost by default)         |
+| `PORT`              | `4000`                                        | API port                                    |
+| `CORS_ORIGINS`      | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed browser origins     |
+| `ROWSCOPE_DATA_DIR` | `.data`                                       | Directory for SQLite metadata and WAL files |
+
+`ROWSCOPE_DATA_DIR` resolves relative to the API's working directory. With the default commands the
+metadata database lives at `apps/api/.data/rowscope.sqlite`. The directory is created on first start
+and is intentionally outside version control. Set an absolute path if you want the metadata in a
+specific location.
 
 ### Web (`apps/web/.env.local`)
 
@@ -158,12 +183,16 @@ credentials will be accepted only by the backend and will never be exposed in AP
 
 ### Frontend (`apps/web`)
 
-- Next.js App Router with a single initial application shell: compact top bar, connection sidebar,
-  and central workspace.
-- TanStack Query manages server state; the shared `QueryClient` configuration disables unnecessary
-  refetches and caps retries.
-- `src/lib/api.ts` is the only browser entry point to the API. It validates the health response with
-  the shared Zod schema before returning it.
+- Next.js App Router with a compact top bar, a real connection sidebar, and a central workspace.
+- TanStack Query manages server state, mutation pending states, and invalidation after create,
+  update, delete, connect, and disconnect. The shared `QueryClient` configuration disables
+  unnecessary refetches and caps retries.
+- `src/lib/api.ts` is the only browser entry point to the API. It validates every response with the
+  shared Zod schemas and converts non-OK responses into readable errors.
+- The connection form validates locally with the same Zod schemas as the API, supports individual
+  fields and PostgreSQL URIs, and preserves a stored password when the edit field is left blank.
+- Dialogs use the native `<dialog>` element for focus trapping and Escape handling, avoiding an
+  extra modal dependency. The UI is light-only and uses the shared semantic tokens.
 - The frontend has no PostgreSQL driver and no direct database connectivity by design.
 - Tailwind CSS v4 tokens live in `src/app/globals.css`; classes from `packages/ui` are scanned with
   `@source`, so shared components use the same semantic tokens as the app.
@@ -173,61 +202,167 @@ credentials will be accepted only by the backend and will never be exposed in AP
 - NestJS with ESM (`"type": "module"`) and NodeNext resolution.
 - Global `/api` prefix, Helmet security headers, CORS restricted to configured local origins, and a
   global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`).
-- Modular boundaries are prepared under `src/modules`. Only `health` exists today; empty modules are
-  intentionally avoided.
-- Shutdown hooks are enabled so future PostgreSQL pools can be drained cleanly.
+- Every request body and connection id is validated again with the shared Zod schemas through
+  `ZodValidationPipe`; the browser validation is only a UX convenience.
+- Modular boundaries live under `src/modules`. `health` and `connections` are implemented.
+- A global exception filter normalizes errors into the shared `ApiErrorResponse` shape. Unexpected
+  errors become a generic `500`, so driver details, URIs, and credentials cannot leak through a
+  response.
+- Shutdown hooks are enabled; the pool manager drains every active pool when the application stops.
 
-The planned module boundaries are:
+The module boundaries are:
 
-| Module          | Responsibility                                                 |
-| --------------- | -------------------------------------------------------------- |
-| `connections`   | Saved connection metadata, testing, lifecycle, pool registry   |
-| `databases`     | List databases visible to a connection                         |
-| `schemas`       | List schemas and objects                                       |
-| `tables`        | Table structure, rows, filters, sorting, pagination, mutations |
-| `queries`       | Privileged arbitrary SQL execution with safeguards             |
-| `introspection` | Catalog queries shared by databases, schemas, and tables       |
+| Module          | Responsibility                                                 | Status      |
+| --------------- | -------------------------------------------------------------- | ----------- |
+| `connections`   | Saved connection metadata, testing, lifecycle, pool registry   | Implemented |
+| `databases`     | List databases visible to a connection                         | Planned     |
+| `schemas`       | List schemas and objects                                       | Planned     |
+| `tables`        | Table structure, rows, filters, sorting, pagination, mutations | Planned     |
+| `queries`       | Privileged arbitrary SQL execution with safeguards             | Planned     |
+| `introspection` | Catalog queries shared by databases, schemas, and tables       | Planned     |
 
 ### Shared packages
 
-- `@rowscope/shared-types` contains framework-agnostic contracts such as `HealthResponse` and API
-  route constants. It has no runtime dependencies.
-- `@rowscope/validators` contains Zod schemas. Schemas are typed against shared contracts so a
-  contract drift is a compile-time error. The API uses it in tests; future DTO contracts will build
-  on it.
-- `@rowscope/ui` contains shadcn/ui-style primitives (`Button`, `Badge`) and the `cn` class utility.
-  It is consumed as TypeScript source via Next `transpilePackages`.
+- `@rowscope/shared-types` contains framework-agnostic contracts such as `HealthResponse`,
+  connection summaries/statuses, route constants, and small path helpers. It has no runtime
+  dependencies.
+- `@rowscope/validators` contains Zod schemas for health, connection create/update/test payloads,
+  ids, and response parsing. Schemas are typed against shared contracts so contract drift is a
+  compile-time error. The API and browser both use these schemas at runtime.
+- `@rowscope/ui` contains shadcn/ui-style primitives (`Button`, `Badge`, `Input`, `Label`, `Select`)
+  and the `cn` class utility. It is consumed as TypeScript source via Next `transpilePackages`.
 - `shared-types` and `validators` build to `dist` so the NestJS compiler can consume them as normal
   workspace packages. UI remains source-only because Next compiles it.
 - Turborepo builds dependencies first (`dependsOn: ["^build"]`), including during targeted dev.
 
-### Connection management design (next milestone)
+### Connection management
 
-Connection management is the most important part of the backend and will be implemented as:
+#### Saved connections vs. active pools
 
-1. **Metadata in SQLite** for saved connections (name, host, port, database, user, SSL mode). SQLite
-   stores configuration only, never plaintext passwords.
-2. **Credentials behind a `CredentialStore` abstraction**, backed by the operating-system keychain
-   where available (macOS Keychain, Windows Credential Manager, Secret Service/libsecret on Linux),
-   with an encrypted local fallback. Passwords never reach the browser, logs, API responses, or
-   SQLite in plaintext.
-3. **One `pg.Pool` per active saved connection**, managed by a `ConnectionManager` rather than a
-   global singleton pool. Pools are created lazily, bounded, and given `connectionTimeoutMillis`,
-   `idleTimeoutMillis`, and an `application_name` identifying RowScope.
-4. **Explicit lifecycle**: test, connect, disconnect, and error transitions with structured errors.
-   Pools are drained on disconnect and application shutdown.
-5. **Separate query layers**: catalog queries use parameterized values and a dedicated identifier
-   quoting helper; user-generated SQL is treated as a privileged operation.
+A saved connection is metadata in SQLite. It exists until it is deleted. An active connection is a
+`pg.Pool` held in API memory. The two are independent:
+
+- Saving or editing never opens a pool. Editing an active connection closes its old pool; it does
+  not silently reconnect with the new settings.
+- "Test connection" uses a temporary pool that is always closed, and never saves or connects.
+- "Connect" creates the pool only after `SELECT 1` succeeds. If it fails, the pool is closed and the
+  connection is reported with an error.
+- Deleting a connection closes its pool, removes the keyring entry, then removes the metadata. If the
+  keyring is unavailable, deletion returns `503` and keeps the metadata so it can be retried.
+- Pools are bounded (`max: 5`), use a 10-second connection timeout and a 30-second idle timeout, and
+  set `application_name=RowScope`.
+
+Statuses are owned by the backend: `disconnected`, `connecting`, `connected`, `disconnecting`, and
+`error`. `lastError` is a sanitized message, never a raw driver error or connection string.
+
+#### Metadata and credentials
+
+The SQLite database stores only non-sensitive metadata: name, host, port, database, username, SSL
+mode, and an opaque credential id. It has no password or URI column. Passwords are stored in the OS
+credential store under the RowScope service name. The credential id is internal and never appears
+in API responses.
+
+Password semantics on update:
+
+- Omitted password field: the existing credential is preserved.
+- Non-empty password: the credential is replaced.
+- Empty string: rejected by validation, so an edit cannot accidentally erase a password.
+- URI input: the password is parsed from the URI, stored in the keyring, and the URI is discarded. A
+  URI without a password preserves the existing credential on update.
+
+The API never returns passwords, raw URIs, or credential ids. The browser never writes passwords to
+`localStorage`, `sessionStorage`, or URLs.
+
+#### API endpoints
+
+All routes are under `/api`.
+
+| Method   | Path                          | Purpose                                           |
+| -------- | ----------------------------- | ------------------------------------------------- |
+| `GET`    | `/connections`                | List saved connections with backend status        |
+| `POST`   | `/connections`                | Create a saved connection                         |
+| `POST`   | `/connections/test`           | Test a configuration without saving or connecting |
+| `PUT`    | `/connections/:id`            | Update a saved connection                         |
+| `DELETE` | `/connections/:id`            | Delete metadata, close the pool, remove password  |
+| `POST`   | `/connections/:id/connect`    | Open and verify the managed pool                  |
+| `POST`   | `/connections/:id/disconnect` | Close the managed pool                            |
+| `GET`    | `/connections/:id/status`     | Read the current backend status                   |
+
+Field-based create/update body:
+
+```json
+{
+  "name": "Local development",
+  "method": "fields",
+  "host": "127.0.0.1",
+  "port": 5432,
+  "database": "postgres",
+  "username": "postgres",
+  "password": "optional",
+  "sslMode": "disable"
+}
+```
+
+URI-based create/update body:
+
+```json
+{
+  "name": "Cloud",
+  "method": "uri",
+  "uri": "postgresql://user:password@db.example.com:5432/app?sslmode=verify-full"
+}
+```
+
+`POST /connections/test` accepts the same configuration without `name`. Supported URI query
+parameters are `sslmode` and `ssl`; unknown parameters are rejected rather than ignored. Supported
+SSL modes:
+
+| Mode          | Behavior                                                           |
+| ------------- | ------------------------------------------------------------------ |
+| `disable`     | No TLS.                                                            |
+| `require`     | Encrypt, but accept any server certificate (self-signed/cloud).    |
+| `verify-full` | Verify the certificate chain and hostname against the OS CA store. |
+
+URI aliases: `ssl=true` maps to `verify-full`, and `ssl=false` maps to `disable`.
+
+Common responses: `400` validation or unsupported configuration, `404` unknown connection, `409`
+duplicate name or missing stored password, `502` PostgreSQL/network failure during connect, and
+`503` credential store unavailable.
+
+#### Troubleshooting
+
+- **"Connection refused"**: PostgreSQL is not running, is listening only on a Unix socket, or the
+  host/port is wrong. Check `listen_addresses`, `port`, and your firewall.
+- **"Authentication failed"**: verify the username, password, and `pg_hba.conf`. If the password was
+  changed outside RowScope, edit the connection and enter the new password.
+- **"Database not found"**: confirm the database name; PostgreSQL does not have a default database
+  named after the user.
+- **SSL errors**: use `require` for a self-signed or provider-managed certificate, or install the CA
+  certificate in the OS trust store and use `verify-full`. A server without SSL needs `disable`.
+- **"Server does not support SSL"**: set SSL mode to `disable` or enable TLS on the server.
+- **"RowScope could not access the system credential store"**: start/unlock GNOME Keyring, KWallet, or
+  another Secret Service provider. Headless sessions often have no Secret Service; run RowScope in a
+  desktop session or configure a keyring daemon.
+- **"Saved password could not be retrieved"**: the keyring entry is missing. Edit the connection and
+  set the password again.
+- **Duplicate name conflict**: names are unique case-insensitively. Choose another name.
+- **Resetting local state**: stop the API and remove `apps/api/.data` (or `ROWSCOPE_DATA_DIR`). This
+  deletes saved metadata. Keyring entries can be removed by deleting the connection first, or via
+  your OS keychain manager.
 
 ### Security baseline
 
 - Frontend and API bind to `127.0.0.1` by default.
-- All API input will be validated; shared Zod contracts are the source of truth.
+- All API input is validated with shared Zod contracts; request bodies reject unknown fields, and
+  connection ids must be UUIDs.
 - Generated SQL must use parameterized values. Identifiers (database/schema/table/column names) must
   be quoted with a strict quoting helper — never string-interpolated from untrusted input.
 - Arbitrary SQL execution is privileged and will require explicit safeguards, including confirmation
   for destructive statements and restricted response handling.
-- Credentials are never returned by API endpoints and are never stored in browser storage.
+- Passwords live only in the OS credential store. They are never written to SQLite, browser storage,
+  URLs, logs, or API responses, and raw URIs are never persisted.
+- Driver and network errors are mapped to fixed, actionable messages. Unexpected errors return a
+  generic `500` without internal details.
 - RowScope is not designed for network exposure at this stage. Do not bind it to a public interface
   or expose it through a tunnel without adding authentication and transport security.
 
@@ -256,12 +391,24 @@ destructive/error states.
 - **The browser never talks to PostgreSQL.** Credentials and pool management stay server-side, which
   also enables centralized validation and future privilege controls.
 - **Multiple independent pools.** Connections target unrelated PostgreSQL instances, so a singleton
-  pool is incorrect. Each saved connection gets an owned lifecycle and pool.
+  pool is incorrect. Each saved connection gets an owned lifecycle and pool, and lifecycle operations
+  are serialized per connection to prevent duplicate pools.
+- **SQLite metadata with append-only migrations.** `better-sqlite3` is synchronous, reliable, and
+  fast for a local desktop tool. `user_version` tracks migrations so future versions can upgrade
+  without destroying saved connections.
+- **OS keychain only, no plaintext fallback.** An unavailable Secret Service/Keychain/Credential
+  Manager produces an actionable error instead of silently storing a password in a file. On Linux
+  the backend is pinned to `secret-service` so kernel keyutils is never used.
+- **Close the old pool on edit.** Updating configuration invalidates the existing pool; RowScope does
+  not auto-reconnect because that could hide a misconfiguration or unexpectedly open a database.
+- **Parse URIs without retaining them.** `pg-connection-string` extracts fields; SSL parameters are
+  stripped before parsing to avoid deprecation warnings and certificate-file reads. Only the resolved
+  fields and password (in memory) survive.
 - **ESM + NodeNext in the API.** This matches the current NestJS scaffold and keeps imports explicit.
 - **Light-only design tokens.** The product uses a fixed professional palette; dark mode is not a
   current requirement.
-- **No speculative modules or infrastructure.** PostgreSQL/SQLite integration, Redis, Docker,
-  authentication, and cloud services are deliberately absent until their milestones.
+- **No speculative infrastructure.** Redis, Docker, authentication, cloud services, and data-browsing
+  modules are deliberately absent until their milestones.
 
 ## Testing and verification
 
@@ -270,16 +417,33 @@ pnpm check
 ```
 
 This runs ESLint, TypeScript project checks, Vitest suites, and production builds for every
-workspace. The foundation currently includes:
+workspace. The suite does not need a real PostgreSQL server or a real OS keyring: `pg` and
+`@napi-rs/keyring` are mocked, and SQLite runs in temporary directories.
 
-- API health controller unit test (contract validation).
-- API health endpoint HTTP test (status, payload contract, cache headers).
-- Shared health schema tests (valid payload and rejection cases).
+Coverage includes:
+
+- Validator schemas for create/update/test payloads, ids, summaries, URIs, SSL modes, and unknown
+  fields (22 tests).
+- Connection configuration parsing, SSL mapping, URI handling, and secret non-retention.
+- Sanitized error mapping for network, authentication, database, and TLS failures.
+- SQLite migrations, CRUD, case-insensitive uniqueness, reopen persistence, and absence of
+  password/URI columns.
+- Keyring adapter behavior, including the pinned Secret Service backend and unavailable-store errors.
+- Temporary-pool testing that always closes the pool.
+- Pool manager lifecycle: verification before `connected`, serialized concurrent connects, reuse,
+  failure cleanup, idle errors, disconnect, and shutdown.
+- Service-level create/update/delete/test/connect/disconnect/status behavior, password preservation,
+  and credential cleanup. The API e2e suite exercises the HTTP contract and sanitized error shapes
+  (88 API tests across 10 files).
+
+Manual verification also covered the full UI flow: empty state, field and URI creation, test failure
+messages, save, list/detail rendering, connect failure, edit with a blank password preserving the
+keyring credential, and delete removing both metadata and the keyring entry.
 
 ## Roadmap
 
-1. **Connection foundation:** SQLite metadata store, secure credential storage, `pg` pool manager,
-   connection CRUD/test endpoints, connection sidebar.
+1. ~~**Connection foundation:** SQLite metadata store, secure credential storage, `pg` pool manager,
+   connection CRUD/test endpoints, connection sidebar.~~ **Implemented in milestone 2.**
 2. **Exploration:** database/schema browser, table list, table structure view.
 3. **Data workspace:** interactive grid with filtering, sorting, pagination, inline editing, and
    insert/delete flows with confirmation.
