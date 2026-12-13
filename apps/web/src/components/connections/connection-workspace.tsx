@@ -59,6 +59,16 @@ export function ConnectionWorkspace() {
     onSettled: invalidateConnections,
   });
 
+  const resetActionState = () => {
+    connectMutation.reset();
+    disconnectMutation.reset();
+  };
+
+  const selectConnection = (id: string | null) => {
+    resetActionState();
+    setSelectedId(id);
+  };
+
   const connectingId = connectMutation.isPending ? (connectMutation.variables ?? null) : null;
   const disconnectingId = disconnectMutation.isPending
     ? (disconnectMutation.variables ?? null)
@@ -90,9 +100,15 @@ export function ConnectionWorkspace() {
         connectingId={connectingId}
         disconnectingId={disconnectingId}
         onRetry={() => void connectionsQuery.refetch()}
-        onSelect={setSelectedId}
-        onAdd={() => setFormState({ mode: "create" })}
-        onEdit={(connection) => setFormState({ mode: "edit", connection })}
+        onSelect={selectConnection}
+        onAdd={() => {
+          resetActionState();
+          setFormState({ mode: "create" });
+        }}
+        onEdit={(connection) => {
+          resetActionState();
+          setFormState({ mode: "edit", connection });
+        }}
         onDelete={setDeleteTarget}
         onConnect={(connection) => connectMutation.mutate(connection.id)}
         onDisconnect={(connection) => disconnectMutation.mutate(connection.id)}
@@ -114,7 +130,10 @@ export function ConnectionWorkspace() {
               actionError={selectedActionError}
               onConnect={() => connectMutation.mutate(selected.id)}
               onDisconnect={() => disconnectMutation.mutate(selected.id)}
-              onEdit={() => setFormState({ mode: "edit", connection: selected })}
+              onEdit={() => {
+                resetActionState();
+                setFormState({ mode: "edit", connection: selected });
+              }}
               onDelete={() => setDeleteTarget(selected)}
             />
           ) : (
@@ -144,6 +163,7 @@ export function ConnectionWorkspace() {
           onClose={() => setFormState(null)}
           onSaved={(saved) => {
             setFormState(null);
+            resetActionState();
             setSelectedId(saved.id);
             void invalidateConnections();
           }}
