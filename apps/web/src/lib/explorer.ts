@@ -127,10 +127,7 @@ export const EMPTY_SELECTION: ExplorerSelection = {
   relation: null,
 };
 
-export function breadcrumbs(
-  connectionName: string,
-  selection: ExplorerSelection,
-): Breadcrumb[] {
+export function breadcrumbs(connectionName: string, selection: ExplorerSelection): Breadcrumb[] {
   const trail: Breadcrumb[] = [{ label: connectionName, kind: "connection" }];
 
   if (selection.database) {

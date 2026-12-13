@@ -29,11 +29,7 @@ export function fetchDatabases(
 ): Promise<DatabaseInfo[]> {
   const query = options.includeTemplates ? "?includeTemplates=true" : "";
 
-  return getJson(
-    `${connectionDatabasesPath(connectionId)}${query}`,
-    databaseListSchema,
-    signal,
-  );
+  return getJson(`${connectionDatabasesPath(connectionId)}${query}`, databaseListSchema, signal);
 }
 
 export function fetchSchemas(
@@ -57,11 +53,7 @@ export function fetchRelations(
   schema: string,
   signal?: AbortSignal,
 ): Promise<RelationSummary[]> {
-  return getJson(
-    schemaRelationsPath(connectionId, database, schema),
-    relationListSchema,
-    signal,
-  );
+  return getJson(schemaRelationsPath(connectionId, database, schema), relationListSchema, signal);
 }
 
 export function fetchRelationStructure(
