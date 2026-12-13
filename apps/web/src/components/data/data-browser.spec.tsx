@@ -61,6 +61,7 @@ function response(overrides: Partial<DataRowsResponse> = {}): DataRowsResponse {
           tags: ["alpha", "beta"],
           photo: { $type: "bytea", byteLength: 12, previewBase64: "AAEC" },
         },
+        version: "100",
       },
       {
         values: {
@@ -71,6 +72,7 @@ function response(overrides: Partial<DataRowsResponse> = {}): DataRowsResponse {
           tags: [],
           photo: null,
         },
+        version: "101",
       },
     ],
     offset: 0,
@@ -80,6 +82,13 @@ function response(overrides: Partial<DataRowsResponse> = {}): DataRowsResponse {
     ordering: { mode: "primary_key", stable: true, tieBreakerColumns: ["id"] },
     sort: [],
     searchColumns: [],
+    editing: {
+      editable: true,
+      reason: null,
+      primaryKeyColumns: ["id"],
+      updateColumns: ["name", "active", "payload", "tags", "photo"],
+      insertColumns: ["id", "name", "active", "payload", "tags"],
+    },
     ...overrides,
   };
 }

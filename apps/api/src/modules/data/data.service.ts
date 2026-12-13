@@ -23,6 +23,7 @@ import {
   resolveRelationForRows,
 } from "../explorer/postgres-catalog.js";
 import { toDataException } from "./data-errors.js";
+import { getEditingInfo } from "./mutation-sql.js";
 import {
   buildCountStatement,
   buildOrderBy,
@@ -30,6 +31,7 @@ import {
   buildWhereClause,
   DataQueryError,
   normalizeCell,
+  ROW_VERSION_ALIAS,
   SqlParameters,
   type SearchSpec,
 } from "./sql.js";
@@ -100,6 +102,7 @@ export class DataService {
       throw new NotFoundException(`Relation "${schema}.${relationName}" has no readable columns.`);
     }
 
+    const editing = getEditingInfo(relation.kind, allColumns, primaryKey?.columns ?? []);
     const columns = this.#resolveColumns(allColumns, query.columns);
     const sort = this.#resolveSort(allColumns, query.sort);
     const filters = this.#resolveFilters(allColumns, query.filters);
@@ -121,6 +124,7 @@ export class DataService {
       params,
       limit: query.limit + 1,
       offset: query.offset,
+      includeVersion: editing.editable,
     });
 
     const result = await withTransaction(pool, ROW_TIMEOUT_MS, (client) =>
@@ -133,6 +137,7 @@ export class DataService {
       values: Object.fromEntries(
         columns.map((column) => [column.name, normalizeCell(row[column.name])]),
       ),
+      version: editing.editable ? String(row[ROW_VERSION_ALIAS] ?? "") || null : null,
     }));
 
     const total = await this.#resolveTotal(
@@ -164,6 +169,7 @@ export class DataService {
       },
       sort: order.appliedSort,
       searchColumns: search?.columns.map((column) => column.name) ?? [],
+      editing,
     };
   }
 

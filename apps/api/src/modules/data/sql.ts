@@ -190,6 +190,10 @@ export function buildWhereClause(
   return ` WHERE ${conditions.join(mode === "any" ? " OR " : " AND ")}`;
 }
 
+/** The `xmin` token is returned beside values, never inside them. */
+export const ROW_VERSION_ALIAS = "__rowscope_version";
+export const ROW_VERSION_SELECT = `xmin::text AS "${ROW_VERSION_ALIAS}"`;
+
 const PHYSICAL_TIE_BREAKER = "ctid";
 
 const PHYSICAL_KINDS: RelationKind[] = ["table", "materialized_view"];
@@ -313,9 +317,14 @@ export function buildRowsStatement(options: {
   params: SqlParameters;
   limit: number;
   offset: number;
+  /** Include the `xmin` token for editable relations. */
+  includeVersion?: boolean;
 }): RowsStatement {
   const { params } = options;
-  const selection = options.columns.map(selectExpression).join(", ");
+  const selection = [
+    ...options.columns.map(selectExpression),
+    ...(options.includeVersion ? [ROW_VERSION_SELECT] : []),
+  ].join(", ");
   const where = options.whereSql;
   const order = options.orderSql.length > 0 ? ` ORDER BY ${options.orderSql}` : "";
   const limit = params.add(options.limit);

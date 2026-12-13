@@ -1,6 +1,6 @@
 /**
- * Read-only Data Browser contracts. Values originate from PostgreSQL rows;
- * nothing here represents an edit operation.
+ * Data Browser and Data Editor contracts. Browsing stays read-only; mutation
+ * requests carry only structured values and a validated row version.
  */
 import type { RelationColumn, RelationKind } from "./explorer.js";
 
@@ -205,6 +205,22 @@ export type DataCellValue =
 
 export interface DataRow {
   values: Record<string, DataCellValue>;
+  /** `xmin` token used for optimistic concurrency. Null when not editable. */
+  version: string | null;
+}
+
+/**
+ * Why a relation may or may not be edited, and the server-side allowlist of
+ * columns accepted by insert and update. The frontend must not guess.
+ */
+export interface DataEditingInfo {
+  editable: boolean;
+  reason: string | null;
+  primaryKeyColumns: string[];
+  /** Non-key columns accepted by UPDATE. */
+  updateColumns: string[];
+  /** Columns accepted by INSERT; excludes generated and identity columns. */
+  insertColumns: string[];
 }
 
 export interface DataTotal {
@@ -236,4 +252,38 @@ export interface DataRowsResponse {
   sort: DataSort[];
   /** Text columns the search ran against; empty when no search was sent. */
   searchColumns: string[];
+  editing: DataEditingInfo;
+}
+
+/** A scalar primary-key value or a scalar edit value. */
+export type DataMutationScalar = string | number | boolean;
+
+export type DataMutationValue = null | DataMutationScalar | DataMutationScalar[];
+
+export type DataMutationValues = Record<string, DataMutationValue>;
+
+export interface DataInsertRequest {
+  /** Omitted columns use the database default. Null is an explicit SQL NULL. */
+  values: DataMutationValues;
+}
+
+export interface DataUpdateRequest {
+  primaryKey: Record<string, DataMutationScalar>;
+  /** Only changed columns. Omitted columns stay untouched. */
+  changes: DataMutationValues;
+  expectedVersion: string;
+}
+
+export interface DataDeleteRequest {
+  primaryKey: Record<string, DataMutationScalar>;
+  expectedVersion: string;
+}
+
+export interface DataMutationResponse {
+  row: DataRow;
+  editing: DataEditingInfo;
+}
+
+export interface DataDeleteResponse {
+  deleted: true;
 }

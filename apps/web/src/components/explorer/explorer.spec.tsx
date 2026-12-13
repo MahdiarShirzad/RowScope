@@ -363,6 +363,13 @@ describe("ExplorerPanel", () => {
       ordering: { mode: "primary_key", stable: true, tieBreakerColumns: ["id"] },
       sort: [],
       searchColumns: [],
+      editing: {
+        editable: true,
+        reason: null,
+        primaryKeyColumns: ["id"],
+        updateColumns: [],
+        insertColumns: ["id"],
+      },
     });
   });
 

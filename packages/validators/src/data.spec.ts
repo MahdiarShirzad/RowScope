@@ -2,7 +2,13 @@ import { columnCategory, filterOperatorsFor, supportsTextSearch } from "@rowscop
 import type { RelationColumn } from "@rowscope/shared-types";
 import { describe, expect, it } from "vitest";
 
-import { dataRowsQuerySchema, dataRowsResponseSchema } from "./data.js";
+import {
+  dataDeleteRequestSchema,
+  dataInsertRequestSchema,
+  dataRowsQuerySchema,
+  dataRowsResponseSchema,
+  dataUpdateRequestSchema,
+} from "./data.js";
 
 function column(overrides: Partial<RelationColumn> = {}): RelationColumn {
   return {
@@ -122,6 +128,7 @@ describe("data rows response validation", () => {
             payload: { $type: "bytea", byteLength: 2048, previewBase64: "AAEC" },
             note: null,
           },
+          version: "4812",
         },
       ],
       offset: 0,
@@ -131,6 +138,13 @@ describe("data rows response validation", () => {
       ordering: { mode: "primary_key" as const, stable: true, tieBreakerColumns: ["id"] },
       sort: [{ column: "id", direction: "asc" as const }],
       searchColumns: [],
+      editing: {
+        editable: true,
+        reason: null,
+        primaryKeyColumns: ["id"],
+        updateColumns: ["note"],
+        insertColumns: ["id", "note"],
+      },
     };
 
     expect(dataRowsResponseSchema.parse(response)).toMatchObject({ relation: "orders" });
@@ -140,5 +154,58 @@ describe("data rows response validation", () => {
         total: { mode: "exact", value: -1 },
       }).success,
     ).toBe(false);
+  });
+
+  it("requires a row version and editing metadata", () => {
+    expect(
+      dataRowsResponseSchema.safeParse({
+        schema: "app",
+        relation: "orders",
+        kind: "table",
+        columns: [column()],
+        rows: [{ values: { id: 1 } }],
+        offset: 0,
+        limit: 50,
+        hasMore: false,
+        total: null,
+        ordering: { mode: "primary_key", stable: true, tieBreakerColumns: ["id"] },
+        sort: [],
+        searchColumns: [],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("data mutation validation", () => {
+  it("accepts omitted, null, scalar, and array values", () => {
+    expect(
+      dataInsertRequestSchema.parse({ values: { name: "x", note: null, tags: ["a"] } }),
+    ).toEqual({ values: { name: "x", note: null, tags: ["a"] } });
+    expect(dataInsertRequestSchema.safeParse({ values: {} }).success).toBe(true);
+  });
+
+  it("rejects objects, nested arrays, and unknown fields", () => {
+    expect(dataInsertRequestSchema.safeParse({ values: { meta: { a: 1 } } }).success).toBe(false);
+    expect(dataInsertRequestSchema.safeParse({ values: { meta: [[1]] } }).success).toBe(false);
+    expect(dataInsertRequestSchema.safeParse({ values: {}, extra: true }).success).toBe(false);
+  });
+
+  it("requires a key, a change, and a numeric version for updates", () => {
+    const valid = {
+      primaryKey: { id: "1" },
+      changes: { note: null },
+      expectedVersion: "42",
+    };
+
+    expect(dataUpdateRequestSchema.parse(valid)).toEqual(valid);
+    expect(dataUpdateRequestSchema.safeParse({ ...valid, changes: {} }).success).toBe(false);
+    expect(dataUpdateRequestSchema.safeParse({ ...valid, expectedVersion: "abc" }).success).toBe(
+      false,
+    );
+    expect(dataDeleteRequestSchema.safeParse({ ...valid }).success).toBe(false);
+    expect(
+      dataDeleteRequestSchema.safeParse({ primaryKey: valid.primaryKey, expectedVersion: "42" })
+        .success,
+    ).toBe(true);
   });
 });

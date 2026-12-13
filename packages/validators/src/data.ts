@@ -1,4 +1,17 @@
-import type { DataCellValue, DataFilter, DataRowsResponse, DataSort } from "@rowscope/shared-types";
+import type {
+  DataCellValue,
+  DataDeleteRequest,
+  DataDeleteResponse,
+  DataEditingInfo,
+  DataFilter,
+  DataInsertRequest,
+  DataMutationResponse,
+  DataMutationScalar,
+  DataMutationValue,
+  DataRowsResponse,
+  DataSort,
+  DataUpdateRequest,
+} from "@rowscope/shared-types";
 import {
   DATA_COUNT_MODES,
   DATA_FILTER_MODES,
@@ -91,7 +104,79 @@ const dataCellValueSchema: z.ZodType<DataCellValue> = z.lazy(() =>
 
 export const dataRowSchema = z.strictObject({
   values: z.record(z.string(), dataCellValueSchema),
+  version: z.string().regex(/^\d+$/, "Row version must be numeric.").nullable(),
 });
+
+export const dataEditingSchema = z.strictObject({
+  editable: z.boolean(),
+  reason: z.string().nullable(),
+  primaryKeyColumns: z.array(z.string().min(1)),
+  updateColumns: z.array(z.string().min(1)),
+  insertColumns: z.array(z.string().min(1)),
+}) satisfies z.ZodType<DataEditingInfo>;
+
+const MUTATION_VALUE_LIMIT = 4000;
+const MAX_MUTATION_COLUMNS = 200;
+
+const mutationScalarSchema = z.union([
+  z.string().max(MUTATION_VALUE_LIMIT),
+  z.number(),
+  z.boolean(),
+]) satisfies z.ZodType<DataMutationScalar>;
+
+const mutationValueSchema = z.union([
+  z.null(),
+  mutationScalarSchema,
+  z.array(mutationScalarSchema).max(1000),
+]) satisfies z.ZodType<DataMutationValue>;
+
+function mutationValuesSchema() {
+  return z
+    .record(identifierSchema("Column"), mutationValueSchema)
+    .refine(
+      (values) => Object.keys(values).length <= MAX_MUTATION_COLUMNS,
+      `At most ${MAX_MUTATION_COLUMNS} columns can be sent.`,
+    );
+}
+
+const primaryKeyValuesSchema = z
+  .record(identifierSchema("Primary key column"), mutationScalarSchema)
+  .refine((values) => Object.keys(values).length > 0, "A primary key is required.")
+  .refine(
+    (values) => Object.keys(values).length <= MAX_MUTATION_COLUMNS,
+    `At most ${MAX_MUTATION_COLUMNS} key columns can be sent.`,
+  );
+
+const rowVersionSchema = z.string().regex(/^\d{1,20}$/, "The row version is not valid.");
+
+export const dataInsertRequestSchema = z.strictObject({
+  values: mutationValuesSchema(),
+}) satisfies z.ZodType<DataInsertRequest>;
+
+export const dataUpdateRequestSchema = z
+  .strictObject({
+    primaryKey: primaryKeyValuesSchema,
+    changes: mutationValuesSchema(),
+    expectedVersion: rowVersionSchema,
+  })
+  .refine(
+    (request) => Object.keys(request.changes).length > 0,
+    "Provide at least one changed column.",
+  ) satisfies z.ZodType<DataUpdateRequest>;
+
+export const dataDeleteRequestSchema = z.strictObject({
+  primaryKey: primaryKeyValuesSchema,
+  expectedVersion: rowVersionSchema,
+}) satisfies z.ZodType<DataDeleteRequest>;
+
+export const dataMutationResponseSchema = z.strictObject({
+  row: dataRowSchema,
+  editing: dataEditingSchema,
+}) satisfies z.ZodType<DataMutationResponse>;
+
+export const dataDeleteResponseSchema = z.strictObject({
+  deleted: z.literal(true),
+}) satisfies z.ZodType<DataDeleteResponse>;
 
 export const dataTotalSchema = z.strictObject({
   mode: z.enum(["estimated", "exact"]),
@@ -117,4 +202,5 @@ export const dataRowsResponseSchema = z.strictObject({
   ordering: dataOrderingSchema,
   sort: z.array(dataSortSchema),
   searchColumns: z.array(z.string().min(1)),
+  editing: dataEditingSchema,
 }) satisfies z.ZodType<DataRowsResponse>;
