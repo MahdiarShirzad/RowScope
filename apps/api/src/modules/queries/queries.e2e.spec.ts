@@ -22,6 +22,12 @@ type QueryConfig = {
 };
 
 class ScriptedClient {
+  readonly connectionParameters = {
+    host: "127.0.0.1",
+    port: 1,
+    database: "rowscope_demo",
+    user: "test",
+  };
   readonly queries: string[] = [];
   result: QueryResult | QueryResult[] | Error = {
     command: "SELECT",
@@ -212,8 +218,17 @@ describe("SQL Workspace API (e2e)", () => {
       .expect(201);
 
     expect(cancel.body).toEqual({ cancelled: true });
-    expect((await running).status).toBe(201);
-    expect((await running).body).toMatchObject({ status: "cancelled", results: [] });
+
+    // Simulate PostgreSQL completing the cancel request on the held query.
+    pool.client.pending?.callback?.(
+      Object.assign(new Error("canceling statement due to user request"), { code: "57014" }),
+      {} as QueryResult,
+    );
+
+    const finished = await running;
+
+    expect(finished.status).toBe(201);
+    expect(finished.body).toMatchObject({ status: "cancelled", results: [] });
 
     const historyResponse = await server().get(queryHistoryPath(connectionId)).expect(200);
 

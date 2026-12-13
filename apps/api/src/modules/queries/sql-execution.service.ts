@@ -18,7 +18,7 @@ import type {
   SqlResultColumn,
   SqlResultSet,
 } from "@rowscope/shared-types";
-import { Query, types as pgTypes, type PoolClient, type QueryResult } from "pg";
+import { Client, Query, types as pgTypes, type PoolClient, type QueryResult } from "pg";
 
 import { normalizeCell } from "../data/sql.js";
 import { ConnectionService } from "../connections/connections.service.js";
@@ -245,11 +245,7 @@ export class SqlExecutionService implements OnModuleDestroy {
 
     if (entry.client && entry.query) {
       try {
-        (
-          entry.client as unknown as {
-            cancel: (client: PoolClient, query: Query) => void;
-          }
-        ).cancel(entry.client, entry.query);
+        sendCancel(entry.client, entry.query);
       } catch (error) {
         this.#logger.warn(
           `Could not send cancellation for execution ${executionId}: ${
@@ -268,11 +264,7 @@ export class SqlExecutionService implements OnModuleDestroy {
 
       if (entry.client && entry.query) {
         try {
-          (
-            entry.client as unknown as {
-              cancel: (client: PoolClient, query: Query) => void;
-            }
-          ).cancel(entry.client, entry.query);
+          sendCancel(entry.client, entry.query);
         } catch {
           // Shutdown is best-effort.
         }
@@ -387,6 +379,32 @@ function startQuery(
   });
 
   return { query, result };
+}
+
+/**
+ * PostgreSQL cancellation needs a second connection. Calling `cancel` on the
+ * busy client would reuse its socket and corrupt the protocol, so create a
+ * short-lived client with the same connection settings and use it only to
+ * open the cancel connection. No query or authentication runs on it.
+ */
+function sendCancel(client: PoolClient, query: Query): void {
+  const { connectionParameters } = client as unknown as {
+    connectionParameters: ConstructorParameters<typeof Client>[0];
+  };
+  const cancelClient = new Client(connectionParameters);
+
+  cancelClient.on("error", () => undefined);
+  (cancelClient as unknown as { cancel: (target: PoolClient, query: Query) => void }).cancel(
+    client,
+    query,
+  );
+
+  // The server closes the cancel connection after it handles the request.
+  // A fallback close prevents a lingering socket if the cancel never arrives.
+  const timer = setTimeout(() => {
+    void cancelClient.end().catch(() => undefined);
+  }, 1_000);
+  timer.unref();
 }
 
 function applyTextParsers(client: PoolClient): void {

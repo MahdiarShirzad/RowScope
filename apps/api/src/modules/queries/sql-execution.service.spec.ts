@@ -16,6 +16,7 @@ type QueryLike = {
 };
 
 class FakeClient {
+  connectionParameters = { host: "127.0.0.1", port: 1, database: "app", user: "test" };
   released = false;
   transactionStatus: "I" | "T" | "E" = "I";
   pending: QueryLike | null = null;
@@ -243,6 +244,9 @@ describe("SqlExecutionService", () => {
     await expect(context.service.cancel(connectionId, "app", executionId)).resolves.toEqual({
       cancelled: true,
     });
+    context.fail(
+      Object.assign(new Error("canceling statement due to user request"), { code: "57014" }),
+    );
 
     await expect(running).resolves.toMatchObject({ status: "cancelled", results: [] });
     expect(context.getClient().released).toBe(true);
@@ -263,6 +267,9 @@ describe("SqlExecutionService", () => {
       cancelled: false,
     });
     await context.service.cancel(connectionId, "app", executionId);
+    context.fail(
+      Object.assign(new Error("canceling statement due to user request"), { code: "57014" }),
+    );
     await running;
 
     expect(context.getClient().released).toBe(true);
@@ -304,6 +311,9 @@ describe("SqlExecutionService", () => {
     await expect(execute(context, "SELECT 2")).rejects.toBeInstanceOf(ConflictException);
 
     await context.service.cancel(connectionId, "app", executionId);
+    context.fail(
+      Object.assign(new Error("canceling statement due to user request"), { code: "57014" }),
+    );
     await first;
   });
 
