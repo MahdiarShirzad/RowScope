@@ -52,11 +52,13 @@ function countSummary(data: DataRowsResponse, onCountExactly: () => void) {
     );
   }
 
+  const label = data.total.value === 1 ? "row" : "rows";
+
   return (
     <span className="flex items-center gap-1.5">
       {data.total.mode === "estimated"
-        ? `~${data.total.value} rows (estimated)`
-        : `${data.total.value} rows`}
+        ? `~${data.total.value} ${label} (estimated)`
+        : `${data.total.value} ${label}`}
       {data.total.mode === "estimated" ? (
         <Button type="button" variant="ghost" size="sm" onClick={onCountExactly}>
           Count exactly
