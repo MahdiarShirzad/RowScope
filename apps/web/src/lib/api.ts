@@ -1,5 +1,21 @@
-import { API_ROUTES, type HealthResponse } from "@rowscope/shared-types";
-import { healthResponseSchema } from "@rowscope/validators";
+import {
+  API_ROUTES,
+  connectionPath,
+  type ConnectionStatusResponse,
+  type ConnectionSummary,
+  type ConnectionTestResult,
+  type HealthResponse,
+} from "@rowscope/shared-types";
+import {
+  connectionListSchema,
+  connectionStatusResponseSchema,
+  connectionSummarySchema,
+  connectionTestResultSchema,
+  healthResponseSchema,
+  type ConnectionTestInput,
+  type ConnectionWriteInput,
+} from "@rowscope/validators";
+import type { z } from "zod";
 
 const DEFAULT_API_URL = "http://127.0.0.1:4000";
 
@@ -19,21 +35,116 @@ export class ApiRequestError extends Error {
   }
 }
 
-async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
+function errorMessageFrom(payload: unknown, status: number): string {
+  if (typeof payload === "object" && payload !== null && "message" in payload) {
+    const { message } = payload;
+
+    if (typeof message === "string" && message.trim().length > 0) {
+      return message;
+    }
+
+    if (Array.isArray(message)) {
+      const messages = message.filter((entry): entry is string => typeof entry === "string");
+
+      if (messages.length > 0) {
+        return messages.join("\n");
+      }
+    }
+  }
+
+  return `Request failed with status ${status}.`;
+}
+
+async function toApiError(response: Response): Promise<ApiRequestError> {
+  let payload: unknown;
+
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  return new ApiRequestError(errorMessageFrom(payload, response.status), response.status);
+}
+
+async function request<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  init?: RequestInit,
+): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { Accept: "application/json" },
-    signal,
+    ...init,
+    headers: {
+      Accept: "application/json",
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
   });
 
   if (!response.ok) {
-    throw new ApiRequestError(`Request failed with status ${response.status}`, response.status);
+    throw await toApiError(response);
   }
 
-  return response.json();
+  return schema.parse(await response.json());
+}
+
+async function requestVoid(path: string, init?: RequestInit): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: { Accept: "application/json", ...init?.headers },
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
 }
 
 export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  const payload = await getJson(API_ROUTES.health, signal);
+  return request(API_ROUTES.health, healthResponseSchema, { signal });
+}
 
-  return healthResponseSchema.parse(payload);
+export async function fetchConnections(signal?: AbortSignal): Promise<ConnectionSummary[]> {
+  return request(API_ROUTES.connections, connectionListSchema, { signal });
+}
+
+export async function testConnection(input: ConnectionTestInput): Promise<ConnectionTestResult> {
+  return request(API_ROUTES.connectionTest, connectionTestResultSchema, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function createConnection(input: ConnectionWriteInput): Promise<ConnectionSummary> {
+  return request(API_ROUTES.connections, connectionSummarySchema, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateConnection(
+  id: string,
+  input: ConnectionWriteInput,
+): Promise<ConnectionSummary> {
+  return request(connectionPath(id), connectionSummarySchema, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteConnection(id: string): Promise<void> {
+  await requestVoid(connectionPath(id), { method: "DELETE" });
+}
+
+export async function connectConnection(id: string): Promise<ConnectionStatusResponse> {
+  return request(connectionPath(id, "connect"), connectionStatusResponseSchema, { method: "POST" });
+}
+
+export async function disconnectConnection(id: string): Promise<ConnectionStatusResponse> {
+  return request(connectionPath(id, "disconnect"), connectionStatusResponseSchema, {
+    method: "POST",
+  });
+}
+
+export async function fetchConnectionStatus(id: string): Promise<ConnectionStatusResponse> {
+  return request(connectionPath(id, "status"), connectionStatusResponseSchema);
 }
