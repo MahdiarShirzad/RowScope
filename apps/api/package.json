@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clean": "rm -rf dist coverage .turbo"
+    "clean": "rm -rf dist coverage .turbo *.tsbuildinfo"
   },
   "dependencies": {
     "@napi-rs/keyring": "^2.1.2",
