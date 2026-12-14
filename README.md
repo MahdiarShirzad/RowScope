@@ -4,10 +4,11 @@ RowScope is a local-first PostgreSQL database client inspired by MongoDB Compass
 developers who want to browse databases, inspect tables, filter records, and edit data visually
 without writing SQL for every operation.
 
-> **Current status: SQL workspace milestone.** The monorepo, local development workflow, design
-> tokens, shared packages, a health-checked API, a complete saved-connection manager, a PostgreSQL
-> metadata explorer, a server-driven record browser, safe single-record editing, and a SQL workspace
-> with execution, cancellation, results, history, and tabs are in place.
+> **Current status: visual query builder milestone.** The monorepo, local development workflow,
+> design tokens, shared packages, a health-checked API, a complete saved-connection manager, a
+> PostgreSQL metadata explorer, a server-driven record browser, safe single-record editing, a SQL
+> workspace with execution, cancellation, results, history, and tabs, and a visual SELECT query
+> builder with saved queries are in place.
 
 ## Overview
 
@@ -31,7 +32,10 @@ insert and edit forms, explicit NULL and default handling, optimistic concurrenc
 confirmed single-record deletion, and read-only states for relations without a safe row identity.
 Milestone 6 adds the SQL Workspace: a CodeMirror 6 editor, selected or whole-script execution,
 cancellation, timeouts, bounded multi-result grids, CSV export, persistent searchable history, and
-multiple query tabs.
+multiple query tabs. Milestone 7 adds the Visual Query Builder: a draggable schema canvas, explicit
+column selection, foreign-key joins, nested filters, grouping and aggregates, sorting, pagination,
+a shared deterministic SQL generator, execution through the SQL workspace engine, and saved query
+definitions.
 
 ## Technology stack
 
@@ -64,6 +68,7 @@ multiple query tabs.
 │   │   │   │   ├── explorer     # Read-only catalog metadata and explorer endpoints
 │   │   │   │   ├── data         # Relation rows, filters, search, and single-record mutations
 │   │   │   │   ├── queries      # SQL execution, cancellation, and persistent query history
+│   │   │   │   ├── query-builder # Visual query validation, SQL bridge, saved queries
 │   │   │   │   └── health       # Health endpoint, unit + e2e tests
 │   │   │   ├── app.controller.ts
 │   │   │   ├── app.module.ts
@@ -80,6 +85,7 @@ multiple query tabs.
 ├── packages
 │   ├── shared-types             # Framework-agnostic API contracts
 │   ├── validators               # Zod schemas for runtime validation
+│   ├── query-builder            # Shared deterministic, parameterized SQL generator
 │   └── ui                       # Shared UI primitives and class utilities
 ├── eslint.config.mjs            # Shared lint rules for workspace packages
 ├── tsconfig.base.json           # Shared TypeScript baseline
@@ -664,13 +670,93 @@ text, SQL, values, hosts, users, and credentials never appear in responses or hi
 - Query history is stored unencrypted in the local SQLite metadata file because it contains SQL text,
   which may itself contain sensitive literals.
 
+### Visual query builder
+
+The Query Builder is available from the **Builder** button in the Database Explorer header. It
+targets the selected database and opens as a full workspace with a table picker, a draggable canvas,
+configuration tabs, and a resizable SQL preview/results panel. The explorer remains available when
+the builder closes.
+
+#### Endpoints
+
+| Method   | Path                                                          | Purpose                        |
+| -------- | ------------------------------------------------------------- | ------------------------------ |
+| `POST`   | `/connections/:id/databases/:database/visual-queries/preview` | Validate and generate SQL      |
+| `POST`   | `/connections/:id/databases/:database/visual-queries/execute` | Generate and execute SQL       |
+| `GET`    | `/connections/:id/visual-queries?database=...`                | List saved visual queries      |
+| `POST`   | `/connections/:id/visual-queries`                             | Save a visual query            |
+| `PUT`    | `/connections/:id/visual-queries/:queryId`                    | Rename or update a saved query |
+| `POST`   | `/connections/:id/visual-queries/:queryId/duplicate`          | Duplicate a saved query        |
+| `DELETE` | `/connections/:id/visual-queries/:queryId`                    | Delete a saved query           |
+
+Preview accepts the definition directly. Execute accepts `{ "executionId": "uuid", "query": {...} }`
+so the shared cancellation endpoint can name one execution. The backend resolves every table and
+column through the existing connection metadata, generates SQL with the shared generator, and calls
+the existing `SqlExecutionService`. There is no second SQL engine.
+
+#### Canvas and configuration
+
+- Tables are added from the selected database/schema and appear with every column selected. Each
+  node shows the relation name, schema, PostgreSQL type, primary-key marker, foreign-key marker, and
+  selection state. Nodes can be dragged; the canvas supports wheel zoom, background pan, fit, and
+  automatic join-depth layout.
+- **Select** toggles individual columns, all columns, or none; it supports per-column output aliases
+  and COUNT, SUM, AVG, MIN, and MAX aggregates. The generated query always lists columns explicitly
+  and never emits `SELECT *`.
+- **Joins** supports INNER, LEFT, RIGHT, FULL OUTER, and CROSS joins, foreign-key suggestions in both
+  directions, and manual conditions with comparison operators. The validator rejects unjoined
+  tables, ambiguous join order, duplicate tables/aliases, and conditions on the wrong side.
+- **Filters** supports equals, not equals, comparisons, LIKE, ILIKE, IN, NOT IN, IS NULL, IS NOT
+  NULL, and BETWEEN, with nested AND/OR groups up to a bounded depth.
+- **Group** chooses grouping columns and aggregate output; HAVING conditions use bound parameters.
+- **Sort** supports multiple ORDER BY entries, ascending/descending direction, and NULLS FIRST/LAST.
+- **Limit/offset** is optional and shown as an active pagination badge. The limit applies to the
+  generated SQL, while the existing post-execution row cap still protects the response size.
+
+#### SQL generation and execution
+
+- `@rowscope/query-builder` is a pure, framework-free generator shared by the browser and API. The
+  browser uses it for the live preview; the API uses it again before execution and saving, so the
+  shown SQL and the executed SQL cannot drift.
+- Every identifier is quoted, embedded quotes are doubled, and generated SQL is deterministic. All
+  filter, HAVING, and join comparison values travel as `$n` parameters. Values are never concatenated
+  into SQL text.
+- The preview shows SQL and bound parameters separately. SQL can be copied or opened in the SQL
+  Workspace; when parameters exist, the workspace shows a notice because its editor has no parameter
+  form. Execution reuses the SQL results grid, cancellation, timeout, history, and CSV behavior.
+- SQL history stores the parameterized SQL and never stores bound values.
+
+#### Saved queries
+
+- Definitions are stored as JSON in SQLite migration version 3 (`saved_visual_queries`), scoped per
+  connection and database. Names are case-insensitively unique per database.
+- A saved query keeps canvas positions, sources and aliases, selected columns and aggregates, joins,
+  nested filters, grouping/HAVING, sorting, and pagination. It stores no credentials.
+- Saved queries can be created, renamed, updated, duplicated, reopened, and deleted. Saving and
+  previewing require an active connection and SELECT-visible metadata for every reference.
+- Closing with unsaved changes, starting a new query, or opening another saved query warns first.
+
+#### Current limitations
+
+- The builder creates SELECT queries only. UPDATE/DELETE/INSERT builders, migrations, ER editing,
+  synchronization, AI-generated queries, and EXPLAIN plans are out of scope.
+- The browser needs connection and table metadata for the current session; saved queries are not
+  usable while their connection is disconnected.
+- A saved query is not deleted when its connection is deleted, so it can become orphaned.
+- Bound parameter values are visible in the browser preview and stored inside the saved definition.
+  They are not encrypted at rest, and SQL history omits them.
+- The row cap applies after PostgreSQL returns rows; LIMIT is the server-side bound. Cancellation can
+  still race with completion.
+
 ### Security baseline
 
 - Frontend and API bind to `127.0.0.1` by default.
 - All API input is validated with shared Zod contracts; request bodies reject unknown fields, and
   connection ids must be UUIDs.
 - Generated SQL must use parameterized values. Identifiers (database/schema/table/column names) must
-  be quoted with a strict quoting helper — never string-interpolated from untrusted input.
+  be quoted with a strict quoting helper — never string-interpolated from untrusted input. The visual
+  builder validates every reference against live catalog metadata before it generates or executes
+  SQL, and its generator is the only source of builder SQL.
 - Mutations can only target one record through validated primary key values and an expected `xmin`
   version. There is no client WHERE clause, no bulk operation, and no allowlisted column outside the
   catalog-derived insert/update lists.
@@ -725,8 +811,14 @@ destructive/error states.
 - **ESM + NodeNext in the API.** This matches the current NestJS scaffold and keeps imports explicit.
 - **Light-only design tokens.** The product uses a fixed professional palette; dark mode is not a
   current requirement.
-- **No speculative infrastructure.** Redis, Docker, authentication, cloud services, bulk editing,
-  query builders, and monitoring are deliberately absent until their milestones.
+- **One shared SQL generator.** The browser preview and the API execution path import the same pure
+  package. A second generator or a client-supplied SQL string would let the preview differ from what
+  runs.
+- **A small DOM/SVG canvas instead of a diagram dependency.** The builder needs drag, zoom, pan, fit,
+  and automatic layout, not a full node-graph library. The lightweight canvas keeps the dependency
+  surface and bundle smaller.
+- **No speculative infrastructure.** Redis, Docker, authentication, cloud services, bulk editing, and
+  monitoring are deliberately absent until their milestones.
 
 ## Testing and verification
 
@@ -781,21 +873,37 @@ Coverage includes:
 - SQL Workspace UI: whole-editor and selected execution, result rendering, tabs and rename, dirty-tab
   and workspace warnings, cancel state, history load/clear, SQLSTATE and position display, copy, and
   column visibility with mocked API calls. CSV and cell-format helpers have separate unit tests.
-- Opt-in integration suites in `apps/api/src/modules/data/*.integration*.spec.ts` and
-  `apps/api/src/modules/queries/*.integration.spec.ts` run services and HTTP endpoints against a real
-  database when `ROWSCOPE_TEST_DATABASE_URL` is set. They cover defaults, generated columns,
+- Visual query generator: quoting, deterministic select lists, aliases, every join type, nested
+  AND/OR filters, all operators, grouping and HAVING, sorting/NULLS, pagination, parameter order, and
+  rejection of invalid or ambiguous definitions (16 tests). Shared builder validators cover
+  references, join trees, depth, aliases, and saved-query payloads (12 tests).
+- Query Builder API: metadata validation against the catalog, every configuration area, execution
+  handoff with parameters, saved-query CRUD, ownership, conflicts, and HTTP validation (21 unit/e2e
+  tests). SQL execution also verifies that bound values reach the driver as values, not SQL text.
+- Query Builder web UI: canvas rendering, keys and edges, drag/zoom/layout, empty and loading states,
+  table add/remove, column toggles, join suggestions, filters, sorting, preview, execution, saved
+  create/open, restored canvas positions, and unsaved-close warnings with mocked APIs (24 tests).
+- Opt-in integration suites in `apps/api/src/modules/data/*.integration*.spec.ts`,
+  `apps/api/src/modules/queries/*.integration.spec.ts`, and
+  `apps/api/src/modules/query-builder/*.integration.spec.ts` run services and HTTP endpoints against
+  a real database when `ROWSCOPE_TEST_DATABASE_URL` is set. They cover defaults, generated columns,
   unique/foreign-key/check/not-null errors, composite keys, bigint/numeric precision, arrays, JSON,
   concurrency, read-only relations, exact SQL results, multi-statement commits, open-transaction
-  rollback, real cancellation, and statement timeout. The default suite is 209 API tests across 20
-  files (plus 17 opt-in tests), 55 web tests across 6 files, and 39 validator tests; all default tests
-  mock PostgreSQL.
+  rollback, real cancellation, statement timeout, all five builder join types, nested filters,
+  aggregates/HAVING, sorting/pagination, special identifiers, and injection text kept as data. The
+  default suite is 238 API tests across 24 files (plus 24 opt-in tests), 79 web tests across 9 files,
+  51 validator tests, and 16 query-builder tests; all default tests mock PostgreSQL.
 
 Manual verification also covered the full UI flow: empty state, field and URI creation, test failure
 messages, save, list/detail rendering, connect failure, edit with a blank password preserving the
 keyring credential, and delete removing both metadata and the keyring entry. The SQL Workspace was
 checked against a temporary PostgreSQL 18 cluster in the browser: opening from the explorer, a typed
 query with bigint, numeric, JSON, timestamptz, and NULL values, the results grid, history loading, and
-the warning before closing the workspace. The temporary connection was deleted afterwards.
+the warning before closing the workspace. The Visual Query Builder was also checked against a
+temporary PostgreSQL 18 cluster: adding two tables, accepting a foreign-key join suggestion, a value
+filter, the live SQL and parameter preview, execution into the shared grid, saving, starting a new
+query, and reopening the saved query with restored tables and filter. The temporary connection and
+saved query were deleted afterwards.
 
 ## Roadmap
 
@@ -809,5 +917,7 @@ the warning before closing the workspace. The temporary connection was deleted a
    in milestone 5.**
 5. ~~**SQL workspace:** CodeMirror 6 editor, execution and cancellation, result grids, CSV export,
    persistent history, and tabs.~~ **Implemented in milestone 6.**
-6. **Advanced:** query performance analysis, EXPLAIN visualization, monitoring, roles, and schema
+6. ~~**Visual query builder:** canvas, SELECT configuration, joins, nested filters, grouping,
+   sorting, pagination, SQL preview, execution, and saved queries.~~ **Implemented in milestone 7.**
+7. **Advanced:** query performance analysis, EXPLAIN visualization, monitoring, roles, and schema
    visualization.
