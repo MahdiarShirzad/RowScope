@@ -71,6 +71,31 @@ export function queryHistoryPath(connectionId: string): string {
   return `${connectionPath(connectionId)}/query-history`;
 }
 
+/** Visual Query Builder endpoints. */
+export function visualQueriesPath(connectionId: string): string {
+  return `${connectionPath(connectionId)}/visual-queries`;
+}
+
+export function visualQueryPath(connectionId: string, queryId: string): string {
+  return `${visualQueriesPath(connectionId)}/${encodeURIComponent(queryId)}`;
+}
+
+export function visualQueryDuplicatePath(connectionId: string, queryId: string): string {
+  return `${visualQueryPath(connectionId, queryId)}/duplicate`;
+}
+
+export function databaseVisualQueriesPath(connectionId: string, database: string): string {
+  return `${connectionDatabasesPath(connectionId)}/${encodeURIComponent(database)}/visual-queries`;
+}
+
+export function visualQueryPreviewPath(connectionId: string, database: string): string {
+  return `${databaseVisualQueriesPath(connectionId, database)}/preview`;
+}
+
+export function visualQueryExecutePath(connectionId: string, database: string): string {
+  return `${databaseVisualQueriesPath(connectionId, database)}/execute`;
+}
+
 export interface HealthResponse {
   status: "ok";
   service: string;

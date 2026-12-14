@@ -43,10 +43,15 @@ export interface SqlExecutionResponse {
   transactionRolledBack: boolean;
 }
 
+/** A value bound to a `$n` placeholder. Values never enter the SQL text. */
+export type SqlParameter = string | number | boolean;
+
 export interface SqlExecuteRequest {
   /** Client-generated id used to cancel this exact execution. */
   executionId: string;
   sql: string;
+  /** Optional bound values for parameterized SQL such as visual queries. */
+  parameters?: SqlParameter[];
 }
 
 export interface SqlCancelResponse {

@@ -21,6 +21,7 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@rowscope/query-builder": "workspace:*",
     "@rowscope/shared-types": "workspace:*",
     "@rowscope/ui": "workspace:*",
     "@rowscope/validators": "workspace:*",

@@ -20,6 +20,7 @@
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@rowscope/query-builder": "workspace:*",
     "@rowscope/shared-types": "workspace:*",
     "@rowscope/validators": "workspace:*",
     "better-sqlite3": "^13.2.0",

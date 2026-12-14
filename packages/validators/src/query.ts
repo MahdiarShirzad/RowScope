@@ -21,12 +21,15 @@ const databaseNameSchema = z
   .max(512, "Database name is too long.")
   .refine((value) => !value.includes("\0"), "Database name must not contain NUL characters.");
 
+export const sqlParameterSchema = z.union([z.string().max(4000), z.number(), z.boolean()]);
+
 export const sqlExecuteRequestSchema = z.strictObject({
   executionId: z.uuid("Invalid execution ID."),
   sql: z
     .string()
     .min(1, "Enter a SQL statement.")
     .max(MAX_SQL_LENGTH, `SQL must be ${MAX_SQL_LENGTH} characters or fewer.`),
+  parameters: z.array(sqlParameterSchema).max(1000).optional(),
 }) satisfies z.ZodType<SqlExecuteRequest>;
 
 export const sqlCancelParamsSchema = z.strictObject({
