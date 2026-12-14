@@ -10,6 +10,7 @@ import { DataModule } from "./modules/data/data.module.js";
 import { ExplorerModule } from "./modules/explorer/explorer.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { QueriesModule } from "./modules/queries/queries.module.js";
+import { QueryBuilderModule } from "./modules/query-builder/query-builder.module.js";
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { QueriesModule } from "./modules/queries/queries.module.js";
     ExplorerModule,
     DataModule,
     QueriesModule,
+    QueryBuilderModule,
   ],
   controllers: [AppController],
   providers: [

@@ -46,7 +46,7 @@ describe("ConnectionRepository", () => {
 
   it("creates the metadata database and migration version", () => {
     expect(readdirSync(directory)).toContain("rowscope.sqlite");
-    expect(database.connection.pragma("user_version", { simple: true })).toBe(2);
+    expect(database.connection.pragma("user_version", { simple: true })).toBe(3);
     expect(repository.list()).toEqual([]);
   });
 

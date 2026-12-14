@@ -12,6 +12,7 @@ const connectionId = "11111111-1111-4111-8111-111111111111";
 const executionId = "22222222-2222-4222-8222-222222222222";
 
 type QueryLike = {
+  values?: unknown[];
   callback?: (error: Error | null, result: QueryResult | QueryResult[]) => void;
 };
 
@@ -180,6 +181,23 @@ describe("SqlExecutionService", () => {
 
     expect(response.results[0]?.columns.map((column) => column.name)).toEqual(["id", "id"]);
     expect(response.results[0]?.rows).toEqual([[1, 2]]);
+  });
+
+  it("passes bound parameters to PostgreSQL instead of SQL text", async () => {
+    const context = harness();
+    const running = context.service.execute(connectionId, "app", {
+      executionId,
+      sql: "SELECT $1::int + $2::int AS total",
+      parameters: [2, 3],
+    });
+    await context.waitForQuery();
+
+    expect(context.getClient().pending?.values).toEqual([2, 3]);
+    context.respond(resultSet("SELECT", [{ name: "total", dataTypeID: 23 }], [[5]]));
+
+    const response = await running;
+
+    expect(response.results[0]?.rows).toEqual([[5]]);
   });
 
   it("truncates at the configured row limit and flags the result", async () => {

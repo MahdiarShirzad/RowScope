@@ -85,7 +85,7 @@ describe("QueryHistoryRepository", () => {
   it("applies the newest migration without losing connection metadata", () => {
     const version = database.connection.pragma("user_version", { simple: true });
 
-    expect(version).toBe(2);
+    expect(version).toBe(3);
     expect(
       database.connection
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'connections'")

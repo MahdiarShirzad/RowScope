@@ -7,6 +7,8 @@ import {
 } from "@nestjs/common";
 import type {
   DatabaseInfo,
+  RelationColumn,
+  RelationKind,
   RelationStructure,
   RelationSummary,
   SchemaInfo,
@@ -30,8 +32,16 @@ import {
   readIndexes,
   readPrimaryKey,
   resolveRelation,
+  resolveRelationForRows,
   type ResolvedRelation,
 } from "./postgres-catalog.js";
+
+export interface QueryBuilderSource {
+  schema: string;
+  relation: string;
+  kind: RelationKind;
+  columns: RelationColumn[];
+}
 
 /**
  * Read-only PostgreSQL metadata access for the Database Explorer.
@@ -117,6 +127,44 @@ export class ExplorerService {
       indexes,
       constraints,
     };
+  }
+
+  /**
+   * Read the columns of every table in a visual query. Each relation must have
+   * SELECT privilege, so the Query Builder cannot read metadata for objects the
+   * connected user cannot query. Foreign keys for join suggestions come from
+   * the existing relation-structure endpoint.
+   */
+  async queryBuilderSources(
+    connectionId: string,
+    database: string,
+    sources: { schema: string; relation: string }[],
+  ): Promise<QueryBuilderSource[]> {
+    await this.#assertDatabaseTarget(connectionId, database);
+    const pool = await this.#poolFor(connectionId, database);
+
+    return this.#catalog(async () => {
+      const result: QueryBuilderSource[] = [];
+
+      for (const source of sources) {
+        const relation = await resolveRelationForRows(pool, source.schema, source.relation);
+
+        if (!relation) {
+          throw new NotFoundException(
+            `Relation "${source.schema}.${source.relation}" was not found, or the connected user cannot read it.`,
+          );
+        }
+
+        result.push({
+          schema: relation.schema,
+          relation: relation.name,
+          kind: relation.kind,
+          columns: await readColumns(pool, relation.oid),
+        });
+      }
+
+      return result;
+    });
   }
 
   /**

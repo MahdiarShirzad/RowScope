@@ -10,5 +10,6 @@ import { SqlExecutionService } from "./sql-execution.service.js";
   imports: [ConnectionsModule, ExplorerModule],
   controllers: [QueriesController],
   providers: [QueryHistoryRepository, SqlExecutionService],
+  exports: [SqlExecutionService],
 })
 export class QueriesModule {}

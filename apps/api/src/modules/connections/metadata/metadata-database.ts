@@ -48,6 +48,26 @@ const MIGRATIONS: readonly { version: number; up: string }[] = [
         ON query_history (connection_id, database_name, created_at DESC);
     `,
   },
+  {
+    version: 3,
+    up: `
+      CREATE TABLE saved_visual_queries (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL,
+        database_name TEXT NOT NULL,
+        name TEXT NOT NULL,
+        definition_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX saved_visual_queries_name_idx
+        ON saved_visual_queries (connection_id, database_name, name COLLATE NOCASE);
+
+      CREATE INDEX saved_visual_queries_context_idx
+        ON saved_visual_queries (connection_id, database_name, updated_at DESC);
+    `,
+  },
 ];
 
 const DATABASE_FILE_NAME = "rowscope.sqlite";

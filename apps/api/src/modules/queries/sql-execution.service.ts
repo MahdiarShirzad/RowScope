@@ -157,7 +157,7 @@ export class SqlExecutionService implements OnModuleDestroy {
           entry.cancelled = true;
           response = emptyOutcome("cancelled");
         } else {
-          const { query, result } = startQuery(client, request.sql);
+          const { query, result } = startQuery(client, request.sql, request.parameters);
           entry.query = query;
 
           try {
@@ -361,9 +361,10 @@ function normalizeSqlCell(value: unknown): DataCellValue {
 function startQuery(
   client: PoolClient,
   sql: string,
+  values: unknown[] | undefined,
 ): { query: Query; result: Promise<QueryResult | QueryResult[]> } {
   // The runtime supports `rowMode`, but the bundled type definition omits it.
-  const query = new Query({ text: sql, rowMode: "array" } as never);
+  const query = new Query({ text: sql, values, rowMode: "array" } as never);
   const result = new Promise<QueryResult | QueryResult[]>((resolve, reject) => {
     (query as unknown as { callback: typeof callback }).callback = callback;
 
