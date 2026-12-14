@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Plus } from "lucide-react";
 import { useState } from "react";
 
+import { QueryBuilderWorkspace } from "@/components/builder/query-builder-workspace";
 import { ExplorerPanel } from "@/components/explorer/explorer-panel";
 import { ExplorerTree } from "@/components/explorer/explorer-tree";
 import { SqlWorkspace } from "@/components/sql/sql-workspace";
@@ -29,7 +30,12 @@ export function ConnectionWorkspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ExplorerSelection>(EMPTY_SELECTION);
   const [includeSystemSchemas, setIncludeSystemSchemas] = useState(false);
-  const [sqlDatabase, setSqlDatabase] = useState<string | null>(null);
+  const [sqlTarget, setSqlTarget] = useState<{
+    database: string;
+    sql?: string;
+    notice?: string;
+  } | null>(null);
+  const [builderDatabase, setBuilderDatabase] = useState<string | null>(null);
   const [formState, setFormState] = useState<FormState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ConnectionSummary | null>(null);
 
@@ -54,7 +60,8 @@ export function ConnectionWorkspace() {
   const resetExplorerState = () => {
     setSelection(EMPTY_SELECTION);
     setIncludeSystemSchemas(false);
-    setSqlDatabase(null);
+    setSqlTarget(null);
+    setBuilderDatabase(null);
   };
 
   const connectMutation = useMutation({
@@ -172,13 +179,37 @@ export function ConnectionWorkspace() {
 
       {selected ? (
         selected.status === "connected" ? (
-          sqlDatabase !== null ? (
-            <SqlWorkspace
-              key={`${selected.id}:${sqlDatabase}`}
+          builderDatabase !== null ? (
+            <QueryBuilderWorkspace
+              key={`builder:${selected.id}:${builderDatabase}`}
               connectionId={selected.id}
               connectionName={selected.name}
-              database={sqlDatabase}
-              onClose={() => setSqlDatabase(null)}
+              database={builderDatabase}
+              initialSchema={selection.database === builderDatabase ? selection.schema : null}
+              onClose={() => setBuilderDatabase(null)}
+              onOpenSql={(sql, parameterCount) => {
+                setBuilderDatabase(null);
+                setSqlTarget({
+                  database: builderDatabase,
+                  sql,
+                  notice:
+                    parameterCount > 0
+                      ? `Generated SQL uses ${parameterCount} bound ${
+                          parameterCount === 1 ? "value" : "values"
+                        }. Replace the placeholders to run it here; the Query Builder can run it with values bound.`
+                      : "Generated SQL opened from the Query Builder.",
+                });
+              }}
+            />
+          ) : sqlTarget !== null ? (
+            <SqlWorkspace
+              key={`${selected.id}:${sqlTarget.database}:${sqlTarget.sql ? "seed" : "empty"}`}
+              connectionId={selected.id}
+              connectionName={selected.name}
+              database={sqlTarget.database}
+              initialSql={sqlTarget.sql}
+              initialNotice={sqlTarget.notice}
+              onClose={() => setSqlTarget(null)}
             />
           ) : (
             <ExplorerPanel
@@ -187,7 +218,8 @@ export function ConnectionWorkspace() {
               includeSystem={includeSystemSchemas}
               onToggleSystemSchemas={setIncludeSystemSchemas}
               onSelect={setSelection}
-              onOpenSql={() => setSqlDatabase(selection.database ?? selected.database)}
+              onOpenSql={() => setSqlTarget({ database: selection.database ?? selected.database })}
+              onOpenBuilder={() => setBuilderDatabase(selection.database ?? selected.database)}
             />
           )
         ) : (

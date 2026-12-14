@@ -56,16 +56,16 @@ function uuid(): string {
   });
 }
 
-function createTab(): SqlTab {
+function createTab(sql = ""): SqlTab {
   tabCounter += 1;
 
   return {
     id: uuid(),
     title: `Query ${tabCounter}`,
-    sql: "",
+    sql,
     selection: "",
     executedSql: null,
-    dirty: false,
+    dirty: sql.length > 0,
     running: false,
     cancelling: false,
     executionId: null,
@@ -88,22 +88,26 @@ export function SqlWorkspace({
   connectionId,
   connectionName,
   database,
+  initialSql,
+  initialNotice,
   onClose,
 }: {
   connectionId: string;
   connectionName: string;
   database: string;
+  initialSql?: string;
+  initialNotice?: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [tabs, setTabs] = useState<SqlTab[]>(() => [createTab()]);
+  const [tabs, setTabs] = useState<SqlTab[]>(() => [createTab(initialSql)]);
   const [activeId, setActiveId] = useState(() => tabs[0]?.id ?? "");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [closingId, setClosingId] = useState<string | null>(null);
   const [closeWorkspace, setCloseWorkspace] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(initialNotice ?? null);
   const renameInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {

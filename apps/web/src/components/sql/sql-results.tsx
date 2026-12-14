@@ -406,6 +406,8 @@ export function SqlResults({
   database,
   onClear,
   onNotice,
+  emptyTitle = "No results yet",
+  emptyMessage = "Write a statement and run it. Selected SQL runs alone; with no selection, the whole editor runs. Results stay here when you switch tabs.",
 }: {
   response: SqlExecutionResponse | null;
   error: SqlUiError | null;
@@ -413,6 +415,8 @@ export function SqlResults({
   database: string;
   onClear: () => void;
   onNotice: (message: string) => void;
+  emptyTitle?: string;
+  emptyMessage?: string;
 }) {
   const [selected, setSelected] = useState(0);
 
@@ -443,11 +447,8 @@ export function SqlResults({
   if (!response) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-1 p-8 text-center">
-        <p className="text-sm font-medium">No results yet</p>
-        <p className="text-muted-foreground max-w-sm text-xs">
-          Write a statement and run it. Selected SQL runs alone; with no selection, the whole editor
-          runs. Results stay here when you switch tabs.
-        </p>
+        <p className="text-sm font-medium">{emptyTitle}</p>
+        <p className="text-muted-foreground max-w-sm text-xs">{emptyMessage}</p>
       </div>
     );
   }

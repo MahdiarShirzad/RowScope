@@ -11,6 +11,7 @@ import {
   MousePointerClick,
   RefreshCw,
   TriangleAlert,
+  Workflow,
 } from "lucide-react";
 
 import { fetchDatabases, fetchRelations, fetchSchemas } from "@/lib/explorer-api";
@@ -52,6 +53,7 @@ export function ExplorerPanel({
   onToggleSystemSchemas,
   onSelect,
   onOpenSql,
+  onOpenBuilder,
 }: {
   connection: ConnectionSummary;
   selection: ExplorerSelection;
@@ -59,6 +61,7 @@ export function ExplorerPanel({
   onToggleSystemSchemas: (value: boolean) => void;
   onSelect: (selection: ExplorerSelection) => void;
   onOpenSql?: () => void;
+  onOpenBuilder?: () => void;
 }) {
   const queryClient = useQueryClient();
   const connected = connection.status === "connected";
@@ -144,6 +147,20 @@ export function ExplorerPanel({
         </nav>
 
         <div className="flex shrink-0 items-center gap-1">
+          {onOpenBuilder ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6"
+              aria-label="Open query builder"
+              onClick={onOpenBuilder}
+              disabled={!connected}
+            >
+              <Workflow aria-hidden="true" />
+              Builder
+            </Button>
+          ) : null}
           {onOpenSql ? (
             <Button
               type="button"
